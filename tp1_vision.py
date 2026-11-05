@@ -1,6 +1,6 @@
 import marimo
 
-__generated_with = "0.25.0"
+__generated_with = "0.25.1"
 app = marimo.App(
     width="medium",
     app_title="TD 1 - Vision avancée et transfer learning",
@@ -377,9 +377,9 @@ def _(mo):
     mo.md(r"""
     **Votre réponse :**
 
-    1. ...
-    2. ...
-    3. ...
+    1. Les trois modèles ne sont pas d'accord partout.
+    2. Pour l'astronaute, on voit les 3 taux de confiance les plus faibles. Le score de confiance est donc un bon indicateur.
+    3. Le deit_tiny est le modèle le plus rapide au global, c'est donc celui-ci que je déploirais sur une machine sans GPU.
     """)
     return
 
@@ -447,19 +447,29 @@ def _(mo):
     teste si le modèle a un attribut `fc`, ce qui permet d'écrire une seule fonction pour les trois modèles.
 
     - ResNet-18 (torchvision) : la tête s'appelle `fc`
-    - EfficientNet-B0 (torchvision) : ?
-    - DeiT-tiny (timm) : ?
+    - EfficientNet-B0 (torchvision) : classifier
+    - DeiT-tiny (timm) : head
     """)
     return
 
 
 @app.cell
-def _(nn):
+def _(tp):
+    [n for n, _ in tp.charger_modele("efficientnet_b0").named_children()]
+    return
+
+
+@app.cell
+def _(torch):
     def retirer_tete(modele):
         """Remplace la couche de classification par nn.Identity() et renvoie le modèle."""
-        # TODO 1 : trouvez la tête de classification et remplacez-la par nn.Identity().
-        # La même fonction doit marcher pour les trois modèles.
-        raise NotImplementedError("À compléter")
+
+        modele.fc = torch.nn.Identity()
+        modele.classifier = torch.nn.Identity()
+        modele.head = torch.nn.Identity()
+
+        return modele
+
     return (retirer_tete,)
 
 
@@ -576,8 +586,8 @@ def _(mo):
     mo.md(r"""
     **Votre réponse :**
 
-    1. ...
-    2. ...
+    1. Les meilleurs résultats sont produits par efficientnet_b0 + régression logistique, ce n'est pas le modèle avec le plus de paramètres.x
+    2. Le meilleir compromis est efficientnet_b0 + régression logistique.
     """)
     return
 
@@ -610,8 +620,26 @@ def _(np):
 
     def descripteurs_classiques(image):
         """image : PIL.Image -> vecteur numpy de longueur 1812 (HOG + histogrammes de couleur)."""
-        # TODO 2
-        raise NotImplementedError("À compléter")
+        # Redimensionnez l'image en 128 x 128 (RGB).
+        image = image.convert("RGB").resize((128, 128))
+
+        # HOG sur l'image en niveaux de gris 
+        gris = np.array(image.convert("L")) / 255.0
+        vecteur_hog = hog(gris, orientations=9, pixels_per_cell=(16, 16), cells_per_block=(2, 2))
+
+        # Pour chacun des 3 canaux R, G, B : histogramme de 16 intervalles
+        pixels = np.array(image)
+        histogrammes = []
+        for canal in range(3):
+            h, _bords = np.histogram(pixels[:, :, canal], bins=16, range=(0, 256))
+            histogrammes.append(h / h.sum())
+
+        # Concaténez le tout : un vecteur de 1764 + 48 = 1812 valeurs.
+        return np.concatenate([vecteur_hog] + histogrammes)
+
+
+        return image
+
     return (descripteurs_classiques,)
 
 
@@ -665,7 +693,7 @@ def _(
 def _(mo, resultat_classique, resultats_fe, tp):
     tableau_comparatif = [resultat_classique] + list(resultats_fe)
     mo.vstack([mo.md(f"Hasard : {1 / 37:.1%} (37 classes)."), tp.tableau(tableau_comparatif, mo)])
-    return (tableau_comparatif,)
+    return
 
 
 @app.cell(hide_code=True)
@@ -686,9 +714,11 @@ def _(mo):
     mo.md(r"""
     **Votre réponse :**
 
-    1. ...
-    2. ...
-    3. ...
+    1. Accuracy a 0.154, c'est vraiment nul par rapport au deeplearning. Le coût de calcul est faible certes, mais ça ne vaut pas le coût.
+       Car 	0.924/110.1*100 = 0.839 (Ratio [Acc/Coût] pour restnet18)
+       et 0.154/28.4*100    = 0.542 (Ratio [Acc/Coût] pour HOG)
+    2. L'accuracy globale n'est pas bonne, donc je ne pense pas que le modèle pourraait différencier deux races proches.
+    3. Un tri qui se baserais plutôt sur la couleur, avec un cadrage unique, et moins de classes.
     """)
     return
 
@@ -721,8 +751,18 @@ def _(mo):
 @app.function
 def geler_backbone(modele, n_etages_degeles):
     """Gèle tout sauf les n derniers étages de modele.features et modele.classifier. Renvoie le modèle."""
-    # TODO 3
-    raise NotImplementedError("À compléter")
+    
+    for p in modele.parameters(): # feature extraction : tout gelé...
+        p.requires_grad = False
+
+    if n_etages_degeles > 0:      # dégeler les n derniers étages
+        for p in modele.features[-n_etages_degeles:].parameters():
+            p.requires_grad = True
+    
+    for p in modele.classifier.parameters(): # dégeler la nouvelle tête
+        p.requires_grad = True
+
+    return modele
 
 
 @app.cell(hide_code=True)
@@ -752,8 +792,19 @@ def _(mo):
 def _(torch):
     def creer_optimiseur(modele, lr_tete, lr_backbone):
         """Renvoie un AdamW avec un learning rate pour la tête et un autre pour le backbone dégelé."""
-        # TODO 4
-        raise NotImplementedError("À compléter")
+
+        optimiseur = torch.optim.AdamW([
+            {"params": modele.classifier.parameters(), "lr": lr_tete}, # tête : de zéro
+            {"params": [p for p in modele.features.parameters() if p.requires_grad], "lr": lr_backbone}, # dernier étage
+        ], weight_decay=1e-4)
+
+        for groupe in optimiseur.param_groups:
+            print(groupe["lr"], sum(p.numel() for p in groupe["params"]))
+
+        return optimiseur
+
+    
+
     return (creer_optimiseur,)
 
 
@@ -782,8 +833,17 @@ def _(mo):
 @app.function
 def entrainer_une_epoque(modele, chargeur, optimiseur, critere, appareil):
     """Entraîne le modèle sur un passage complet du chargeur. Renvoie la perte moyenne (float)."""
-    # TODO 5
-    raise NotImplementedError("À compléter")
+
+    pertes = 0 
+    modele.train() # BatchNorm, dropout : mode entraînement
+    for x, y in chargeur:
+        optimiseur.zero_grad()
+        perte = critere(modele(x), y)
+        perte.backward()
+        optimiseur.step()
+        pertes += perte.item() * len(x)
+
+    return pertes / len(chargeur.dataset)
 
 
 @app.cell(hide_code=True)
@@ -923,13 +983,23 @@ def _(mo):
 
     | Étages dégelés | Époques | LR tête | LR backbone | Accuracy de validation | Durée |
     |---|---|---|---|---|---|
-    | 0 | | | | | |
-    | | | | | | |
+    | 0 | 3 | 3e-3 | 3e-4 | 74.3 | 104 |
+    | 1 | 3 | 3e-3 | 3e-4 | 75.1 | 219 |
+    | 2 | 3 | 3e-3 | 3e-4 | 77.8 | 237 |
+    | 3 | 3 | 3e-3 | 3e-4 | 80.8 | 282 |
+    | 4 | 3 | 3e-3 | 3e-4 | 81.6 | 358 |
+
 
     Conclusion (à résolution égale, dégeler des étages vaut-il son coût par rapport à la tête seule ? Les écarts
     dépassent-ils l'incertitude de mesure ? Comment le résultat se situe-t-il par rapport au meilleur score de
-    l'étape 4 ? Quelle configuration retenez-vous ?) : ...
+    l'étape 4 ? Quelle configuration retenez-vous ?) : On voit la mesure s'améliorer légèrement, mais le temps de calcul lui aussi augmente.
+    Les résultats restent moins bon que à l'étape 4, le meilleur reste efficientnet_b0 + régression logistique.
     """)
+    return
+
+
+@app.cell
+def _():
     return
 
 
@@ -974,7 +1044,17 @@ def _(bouton_test, classes, img_te, mo, modele_ft, np, tp, y_te):
 
 
 @app.cell(hide_code=True)
-def _(descripteurs_classiques, historique_ft, img_te, mo, np, pred_ft, svm_classique, tp, y_te):
+def _(
+    descripteurs_classiques,
+    historique_ft,
+    img_te,
+    mo,
+    np,
+    pred_ft,
+    svm_classique,
+    tp,
+    y_te,
+):
     _ds = tp.DatasetImages(img_te, y_te, transform=lambda x: x)
     _f_te = np.stack([descripteurs_classiques(_ds.image_brute(i)) for i in range(len(_ds))])
     _acc_classique = float(np.mean(svm_classique.predict(_f_te) == np.asarray(y_te)))
@@ -1004,8 +1084,13 @@ def _(mo):
 @app.function
 def paires_les_plus_confondues(matrice, noms, k=5):
     """matrice[i, j] = nombre d'images de classe i prédites j. Renvoie [(nom_i, nom_j, nombre), ...]."""
-    # TODO 6
-    raise NotImplementedError("À compléter")
+    paires = []
+    for i in range(len(noms)):
+        for j in range(len(noms)):
+            if i != j and matrice[i, j] > 0:
+                paires.append((noms[i], noms[j], int(matrice[i, j])))
+    paires.sort(key=lambda paire: paire[2], reverse=True)
+    return paires[:k]
 
 
 @app.cell(hide_code=True)
@@ -1085,8 +1170,26 @@ def _(torch):
     def grad_cam(modele, couche, image, classe=None):
         """image : tenseur (1, 3, H, W). Renvoie une carte numpy (h, w) dans [0, 1] pour `classe`
         (par défaut, la classe prédite)."""
-        # TODO 7
-        raise NotImplementedError("À compléter")
+        activations = []
+        crochet = couche.register_forward_hook(lambda module, entree, sortie: activations.append(sortie))
+        modele.eval()
+        scores = modele(image)
+        crochet.remove()
+
+        A = activations[0]
+        A.retain_grad()  # garde le gradient de A pendant la rétropropagation
+
+        if classe is None:
+            classe = scores.argmax(dim=1).item()
+        modele.zero_grad()
+        scores[0, classe].backward()
+
+        poids = A.grad.mean(dim=(2, 3), keepdim=True)
+        carte = torch.relu((poids * A).sum(dim=1))[0].detach()
+        carte = (carte - carte.min()) / (carte.max() - carte.min() + 1e-8)
+        return carte.numpy()
+
+
     return (grad_cam,)
 
 
@@ -1205,7 +1308,9 @@ def _(mo):
     qui somment toujours à 100 % sur les 37 races, permettent-elles de le détecter ? En service, qu'est-ce qui
     différera des images de test (photos d'utilisateurs, appareils, cadrage) ?
 
-    ...
+    La proba max est a 13%, donc vraiment incertain.
+
+    En service, le cadrage sera très différent, qualité, luminosité.
     """)
     return
 
