@@ -1,6 +1,6 @@
 import marimo
 
-__generated_with = "0.25.0"
+__generated_with = "0.25.1"
 app = marimo.App(
     width="medium",
     app_title="Usine 4.0 - Brique à nommer",
@@ -23,7 +23,7 @@ def _():
     import tp_utils as tp
 
     plt.rcParams["figure.dpi"] = 90
-    return mo, np, plt, torch, tp
+    return mo, tp
 
 
 @app.cell(hide_code=True)
@@ -70,7 +70,7 @@ def _(tp):
     # (images_train, y_train, images_val, y_val, images_test, y_test,
     #  noms) = tp.charger_neu(n_train_par_classe=30, n_val_par_classe=20, n_test_par_classe=100)
     dossier_donnees = tp.DONNEES
-    return (dossier_donnees,)
+    return
 
 
 @app.cell(hide_code=True)
