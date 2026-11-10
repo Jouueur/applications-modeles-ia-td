@@ -111,12 +111,12 @@ def _(hog, local_binary_pattern, np):
         image = image.convert("L").resize((128, 128))
         gris_entier = np.array(image)      # valeurs de 0 à 255 : LBP travaille sur des entiers
 
-        # HOG sur l'image en niveaux de gris 
+        # HOG (histogram of oriented gradients) sur l'image en niveaux de gris 
         gris = gris_entier / 255.0
         vecteur_hog = hog(gris, orientations=9, pixels_per_cell=(16, 16), cells_per_block=(2, 2))
 
 
-        # LBP compare chaque pixel à ses P voisins sur un cercle de rayon R et donne un code de motif.
+        # LBP (Local Binary Patterns) compare chaque pixel à ses P voisins sur un cercle de rayon R et donne un code de motif.
         # L'histogramme de ces codes décrit la texture : utile pour crazing, pitted_surface, rolled-in_scale.
         P, R = 8, 1
         carte_lbp = local_binary_pattern(gris_entier, P=P, R=R, method="uniform")
@@ -125,6 +125,7 @@ def _(hog, local_binary_pattern, np):
 
     
         return np.concatenate([vecteur_hog, histogramme_lbp])
+    
     
     
         # puis gardez son score sur le test, mesuré une seule fois.
@@ -200,7 +201,19 @@ def _(mo):
 
     Quel modèle, quelle stratégie d'adaptation, quels réglages essayés (comparés sur la validation) ?
 
-    ...
+    ### Quel modèle ?
+
+    | | Feature extraction | Fine-tuning |
+    |---|---|---|
+    | Ce qu'on entraîne | uniquement la nouvelle tête | la tête et tout ou partie du réseau (dans ce TD : les derniers étages) |
+    | Coût | très faible (on calcule les features une fois) | plus élevé (passes avant et arrière) |
+    | Quand l'utiliser | peu de données, domaine proche d'ImageNet | <mark>plus de données ; d'autant plus d'étages dégelés que le domaine est éloigné</mark> |
+    | Risque | plafonne si le domaine est très différent | surapprentissage, oubli des features utiles |
+
+    ### Quelle stratégie d'adaptation ?
+
+
+    ### Quels réglages essayer ?
     """)
     return
 
