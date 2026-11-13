@@ -241,8 +241,24 @@ def _(mo):
 @app.function
 def iou(boite_a, boite_b):
     """IoU entre deux boîtes [x1, y1, x2, y2]. Renvoie un float dans [0, 1]."""
-    # TODO 1
-    raise NotImplementedError("À compléter")
+
+    # Récupérer les coins 
+    x1 = max(boite_a[0], boite_b[0]) # Moins a gauche
+    y1 = max(boite_a[1], boite_b[1]) # Moins haut
+    x2 = min(boite_a[2], boite_b[2]) # Moins a droite
+    y2 = min(boite_a[3], boite_b[3]) # Moins bas
+
+    # On calcule l'aire de l'intersection (max pour éviter les négatifs)
+    intersection = max(0, x2 - x1) * max(0, y2 - y1)
+
+    # Aires des deux boîtes : largeur x hauteur
+    aire_a = (boite_a[2] - boite_a[0]) * (boite_a[3] - boite_a[1])
+    aire_b = (boite_b[2] - boite_b[0]) * (boite_b[3] - boite_b[1])
+
+    # Calcul de l'aire des deux boites combinées(ne pas compter le milieu 2 fois)
+    union = aire_a + aire_b - intersection
+
+    return float(intersection / union) if union > 0 else 0.0
 
 
 @app.cell(hide_code=True)
@@ -277,8 +293,27 @@ def _(mo):
 def _(np):
     def nms(boites, scores, seuil_iou):
         """Non-Maximum Suppression. Renvoie la liste des indices conservés, par score décroissant."""
-        # TODO 2
-        raise NotImplementedError("À compléter")
+
+        liste_debut = list(np.argsort(-scores))
+
+        liste_fin = [] # Boites gardées
+
+        while len(liste_debut) > 0:
+            # On garde la mielleure boite
+            meilleur = liste_debut.pop(0)
+            liste_fin.append(meilleur)
+
+            # liste intermediaire pour garder les boites sous le seuil
+            nouveaux_restants = []
+            for i in liste_debut:
+                if iou(boites[meilleur], boites[i]) <= seuil_iou:
+                    nouveaux_restants.append(i)
+            liste_debut = nouveaux_restants
+
+        return liste_fin
+
+        
+
     return (nms,)
 
 
@@ -384,7 +419,8 @@ def _(mo):
 @app.cell
 def _(mo):
     mo.md(r"""
-    **Votre réponse :** ...
+    **Votre réponse :** Les classes ne sont pas très équilibrées, avec moins de cas de goggles, et tous les cas de "no-quelquechose" son aussi moins présents.
+    Les lunettes seraient les moins détectées dans l'équipement mit, et les bottes seraient les moins bien détectées dans l'équipement non-équipé.
     """)
     return
 
@@ -441,6 +477,16 @@ def _(mo):
     On demande à YOLO ses boîtes « personne » de score supérieur à 0,05, avec sa propre NMS presque désactivée
     (seuil 0,99), puis on applique **votre** NMS. Faites varier son seuil : à partir de quand des doublons
     réapparaissent-ils, et quand une vraie personne disparaît-elle ?
+
+    1     -> 14 boîtes
+
+    0.75  -> 2 boîtes
+
+    0.5   -> 1 boîtes
+
+    0.25  -> 1 boîtes
+
+    0     -> 1 boîtes
     """)
     return
 
@@ -494,8 +540,18 @@ def _(mo):
 def _(cv2, np):
     def boites_depuis_masque(masque, aire_min):
         """Une boîte [x1, y1, x2, y2] par composante connexe d'au moins aire_min pixels."""
-        # TODO 3
-        raise NotImplementedError("À compléter")
+
+        n, etiquettes, stats, centres = cv2.connectedComponentsWithStats(masque.astype(np.uint8))
+
+        boites = []
+        for i in range(1, n):  # Commencer a 1
+            x, y, largeur, hauteur, aire = stats[i]
+        
+            if aire >= aire_min:    # Ignorer les aires trop petites
+                boites.append([x, y, x + largeur, y + hauteur]) # Ajouter la boite
+
+        return boites
+
     return (boites_depuis_masque,)
 
 
