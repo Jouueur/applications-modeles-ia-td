@@ -803,7 +803,7 @@ def _(torch):
 
         return optimiseur
 
-    
+
 
     return (creer_optimiseur,)
 
@@ -1125,7 +1125,8 @@ def _(mo):
     résolution, modèle) proposeriez-vous pour les réduire ? Elles seraient à évaluer sur la validation, puis sur
     un nouveau jeu de test.
 
-    ...
+    La confusion la plus présente est le Birman prédit en Ragdoll, et oui elle est compréhensible, la différence est légère.
+    Pour améliorer le modèle, je pense qu'il faut simplement commencer par ajouter plus d'image de ces classes (seulement 30 par classes)
     """)
     return
 
@@ -1243,7 +1244,7 @@ def _(mo):
     **Votre réponse :** le modèle regarde-t-il l'animal ou autre chose (fond, coussin, main) ?
     Les erreurs s'expliquent-elles par la zone regardée ?
 
-    ...
+    On peut voir que le modèle se "trompe" d'endroit où regarder pour certaines erreurs. Le modèle va regarder le fond de l'image, ou esquiver la tête de l'animal. On voit aussi une image avec 2 animaux, ce qui rends la classifcation difficile ou juste erronée.
     """)
     return
 
@@ -1331,13 +1332,13 @@ def _(mo):
     | Rubrique | Votre réponse |
     |---|---|
     | Problème métier | Reconnaître la race d'un animal à partir d'une photo |
-    | Baseline classique et son score (test) | ... |
-    | Modèle retenu et pourquoi | ... |
-    | Métrique principale et score obtenu (test, avec son intervalle à 95 %) | ... |
-    | Coût (temps d'entraînement, temps d'inférence, matériel) | ... |
-    | Principaux cas d'échec | ... |
-    | Le deep learning est-il justifié ici ? | ... |
-    | Déployable en l'état ? Sinon, que manque-t-il ? | ... |
+    | Baseline classique et son score (test) | HOG + couleur + SVM : 10,1 % ± 2,5 sur le test |
+    | Modèle retenu et pourquoi | EfficientNet-B0, 4 étage(s) dégelé(s) (configuration retenue) |
+    | Métrique principale et score obtenu (test, avec son intervalle à 95 %) | Accuracy (classes équilibrées) : 80,4 % [77,1 ; 83,7] sur 555 images |
+    | Coût (temps d'entraînement, temps d'inférence, matériel) | Entraînement 358 s ; inférence ≈ 82 ms par image ; CPU seul |
+    | Principaux cas d'échec | Birman → Ragdoll (8 sur 15) |
+    | Le deep learning est-il justifié ici ? | Oui, 80.4 % − 10,1 % = 70.3% de différence |
+    | Déployable en l'état ? Sinon, que manque-t-il ? | Non, il faut rejeter les images hors sujet |
     """)
     return
 
