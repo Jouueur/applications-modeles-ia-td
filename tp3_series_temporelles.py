@@ -381,16 +381,15 @@ def _(mo):
 
 
 @app.cell
-def _():
+def _(np):
     def prevision_naive(X, horizon):
         """Répète la dernière valeur observée."""
-        # TODO 3a
-        raise NotImplementedError("À compléter")
+        return np.repeat(X[:, -1:], horizon, axis=1)
 
     def prevision_saisonniere(X, horizon, periode=24):
         """Recopie ce qui s'est passé une période plus tôt (horizon <= periode)."""
-        # TODO 3b
-        raise NotImplementedError("À compléter")
+        debut = X.shape[1] - periode
+        return X[:, debut:debut + horizon]
 
     return prevision_naive, prevision_saisonniere
 
@@ -464,7 +463,7 @@ def _(mo):
 @app.cell
 def _(mo):
     mo.md(r"""
-    **Votre réponse :** ...
+    **Votre réponse :** La précision naïve fait mieux que la saisonnière. On pouvait s'y attendre au vu de la baisse globale de la température, le début du cycle est très éloigné de la fin.
     """)
     return
 
@@ -526,8 +525,8 @@ def _(nn):
 
         def forward(self, x):  # x : (lot, canaux, temps)
             """Convolution qui conserve la longueur et ne regarde jamais le futur."""
-            # TODO 4
-            raise NotImplementedError("À compléter")
+            return self.conv(nn.functional.pad(x, (self.marge, 0)))
+
 
     return (ConvCausale,)
 
