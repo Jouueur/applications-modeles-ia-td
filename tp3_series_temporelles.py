@@ -970,15 +970,34 @@ def _(mo):
     return
 
 
-@app.function
-def precision_rappel(scores, etiquettes, seuil):
-    """Renvoie (precision, rappel) pour les alertes scores > seuil."""
-    # TODO 8
-    raise NotImplementedError("À compléter")
+@app.cell
+def _(np):
+    def precision_rappel(scores, etiquettes, seuil):
+        """Renvoie (precision, rappel) pour les alertes scores > seuil."""
+    
+        # Alert quand le score dépasse le  seuil
+        alertes = np.asarray(scores) > seuil
+
+        # True pour les vraies anomalies
+        etiquettes = np.asarray(etiquettes) == 1
+
+        # Vrais positifs
+        vrais_positifs = (alertes & etiquettes).sum()
+
+
+        # Précision = vrais positifs / nombre d'alertes
+        precision = vrais_positifs / alertes.sum() if alertes.sum() > 0 else 0.0
+    
+        # Rappel = vrais positifs / nombre d'anomalies
+        rappel = vrais_positifs / etiquettes.sum() if etiquettes.sum() > 0 else 0.0
+
+        return float(precision), float(rappel)
+
+    return (precision_rappel,)
 
 
 @app.cell(hide_code=True)
-def _(mo, tests, tp):
+def _(mo, precision_rappel, tests, tp):
     ok_todo8, _affichage = tp.verifier(tests.tests_precision_rappel(precision_rappel), mo)
     _affichage
     return (ok_todo8,)
@@ -1008,6 +1027,7 @@ def _(
     ok_todo7,
     ok_todo8,
     plt,
+    precision_rappel,
     tp,
     y_anomalie,
 ):
@@ -1064,6 +1084,7 @@ def _(
     np,
     ok_todo8,
     plt,
+    precision_rappel,
     scores_anomalie,
     scores_validation,
     seuil_centile,
