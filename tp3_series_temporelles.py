@@ -801,9 +801,9 @@ def _(mo):
     mo.md(r"""
     **Votre réponse :**
 
-    1. ...
-    2. ...
-    3. ...
+    1. Non, naîve bats les réseaux sans normalisation par fenêtres. Avec oui, donc l'impact du prétraitement est considérable.
+    2. Le meilleur modèle est la régression linéaire, avec un entrainementde 0.13 (le plus faible hors naive/saisonnière). Les résaux sont enter 70 et 180s
+    3. Non. Sans normalisation, le PatchTST est le pire des trois. Il pourrait prendre l'avantage avec plus de données, des fenêtres plus longues et plus de séries.
     """)
     return
 
@@ -930,15 +930,25 @@ def _(mo):
     return
 
 
-@app.function
-def erreur_reconstruction(modele, X):
-    """Une erreur quadratique moyenne par fenêtre : tableau numpy de forme (N,)."""
-    # TODO 7
-    raise NotImplementedError("À compléter")
+@app.cell
+def _(torch, tp):
+    def erreur_reconstruction(modele, X):
+        """Une erreur quadratique moyenne par fenêtre : tableau numpy de forme (N,)."""
+        # Conversion en tenseur
+        x = torch.as_tensor(X, dtype=torch.float32).to(tp.appareil())
+
+        # Calculez sans gradient
+        with torch.no_grad():
+            reconstruction = modele(x)
+
+        # Erreur au carré, moyennée sur le temps (dim 1) et les canaux (dim 2)
+        return ((reconstruction - x) ** 2).mean(dim=(1, 2)).cpu().numpy()
+
+    return (erreur_reconstruction,)
 
 
 @app.cell(hide_code=True)
-def _(mo, tests, tp):
+def _(erreur_reconstruction, mo, tests, tp):
     ok_todo7, _affichage = tp.verifier(tests.tests_erreur(erreur_reconstruction), mo)
     _affichage
     return (ok_todo7,)
@@ -992,6 +1002,7 @@ def _(
     A_tr,
     A_va,
     autoencodeur,
+    erreur_reconstruction,
     mo,
     np,
     ok_todo7,
@@ -1227,7 +1238,15 @@ def _(mo):
 
 
 @app.cell
-def _(AutoencodeurConv, bouton_skab, mo, np, ok_todo7, tp):
+def _(
+    AutoencodeurConv,
+    bouton_skab,
+    erreur_reconstruction,
+    mo,
+    np,
+    ok_todo7,
+    tp,
+):
     tp.bloquer_si(not ok_todo7, mo, "Terminez le TODO 7 d'abord.")
     mo.stop(not tp.lance(bouton_skab), mo.md("Cliquez pour lancer (téléchargement de 4 Mo, puis environ 1 minute)."))
     skab = tp.charger_skab(progression=lambda it: mo.status.progress_bar(it, title="Téléchargement de SKAB"))
