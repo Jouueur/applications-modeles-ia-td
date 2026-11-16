@@ -648,8 +648,10 @@ def _(nn):
 
         def forward(self, x):  # x : (lot, longueur)
             """Le modèle interne prédit des écarts par rapport à la dernière valeur observée."""
-            # TODO 6
-            raise NotImplementedError("À compléter")
+            # Dernière valeur de chaque fenêtre, forme (lot, 1)
+            dernier = x[:, -1:]
+        
+            return self.modele(x - dernier) + dernier
 
     return (PrevisionNormalisee,)
 
