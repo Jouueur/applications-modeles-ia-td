@@ -309,22 +309,33 @@ def _(mo):
     return
 
 
-@app.function
-def creer_fenetres(serie, taille_entree, horizon):
-    """Série 1D -> X (N, taille_entree), Y (N, horizon)."""
-    # TODO 2
-    raise NotImplementedError("À compléter")
+@app.cell
+def _():
+    from numpy.lib.stride_tricks import sliding_window_view
+    def creer_fenetres(serie, taille_entree, horizon):
+        """Série 1D -> X (N, taille_entree), Y (N, horizon)."""
+
+        # Tranches de taille_entree + horizon points, en décalant d'un point à chaque fois
+        tranches = sliding_window_view(serie, taille_entree + horizon)
+
+        # Dans chaque tranche : le début est l'entrée (le passé connu), la fin est la cible (à prévoir)
+        X = tranches[:, :taille_entree]
+        Y = tranches[:, taille_entree:]
+    
+        return X, Y
+
+    return (creer_fenetres,)
 
 
 @app.cell(hide_code=True)
-def _(mo, tests, tp):
+def _(creer_fenetres, mo, tests, tp):
     ok_todo2, _affichage = tp.verifier(tests.tests_fenetres(creer_fenetres), mo)
     _affichage
     return (ok_todo2,)
 
 
 @app.cell
-def _(ett, mo, np, ok_todo1, ok_todo2, tp):
+def _(creer_fenetres, ett, mo, np, ok_todo1, ok_todo2, tp):
     tp.bloquer_si(not (ok_todo1 and ok_todo2), mo, "Terminez les TODO 1 et 2 pour préparer les données.")
     ENTREE, HORIZON = 96, 24  # 4 jours de passé pour prévoir les 24 prochaines heures
     _valeurs = ett.drop(columns="date").to_numpy(dtype=np.float32)
