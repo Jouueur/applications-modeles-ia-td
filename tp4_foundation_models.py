@@ -264,15 +264,27 @@ def _(mo):
     return
 
 
-@app.function
-def classer_zero_shot(emb_images, emb_textes, temperature=100):
-    """Probabilité de chaque classe pour chaque image : softmax(temperature x cosinus)."""
-    # TODO 2
-    raise NotImplementedError("À compléter")
+@app.cell
+def _(torch):
+    def classer_zero_shot(emb_images, emb_textes, temperature=100):
+        """Probabilité de chaque classe pour chaque image : softmax(temperature x cosinus)."""
+        # Conversion en tensors
+        image = torch.as_tensor(emb_images, dtype=torch.float32)
+        textes = torch.as_tensor(emb_textes, dtype=torch.float32)
+
+        with torch.no_grad():
+            image = image / image.norm(dim=-1, keepdim=True)    # (n, d)
+            textes = textes / textes.norm(dim=-1, keepdim=True) # (c, d)
+            similarite_cos = image @ textes.T                              # (n, d) @ (d, c)
+            proba = (temperature * similarite_cos).softmax(dim=-1)         # température, puis softmax sur les classes
+        return proba.numpy()
+
+
+    return (classer_zero_shot,)
 
 
 @app.cell(hide_code=True)
-def _(mo, ok_todo1, tests, tp):
+def _(classer_zero_shot, mo, ok_todo1, tests, tp):
     tp.bloquer_si(not ok_todo1, mo, "Terminez le TODO 1 d'abord.")
     ok_todo2, _affichage = tp.verifier(tests.tests_zero_shot(classer_zero_shot), mo)
     _affichage
@@ -318,6 +330,7 @@ def _(mo):
 
 @app.cell
 def _(
+    classer_zero_shot,
     clip_modele,
     clip_tokeniseur,
     emb_vignettes,
