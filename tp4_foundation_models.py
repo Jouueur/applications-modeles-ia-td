@@ -381,13 +381,20 @@ def _(mo):
 
     | Formulation | Accuracy sur les vignettes de réglage |
     |---|---|
-    | mots seuls, en anglais | |
-    | « a photo of a ... » | |
-    | descriptions précises | |
-    | en français | |
+    | mots seuls, en anglais | 62.7 |
+    | « a photo of a ... » | 66.0 |
+    | descriptions précises | 68.9 |
+    | en français | 64.8 |
+    | description en français | 63.5 |
 
-    Formulation retenue : ... Accuracy sur les vignettes mises de côté : ... Diffère-t-elle de l'accuracy de
-    réglage ? Pour quelles raisons pourrait-elle en différer ?
+    Formulation retenue : Descriptions précises en anglais
+
+    Accuracy sur les vignettes mises de côté : 65.0
+
+    Diffère-t-elle de l'accuracy de réglage ? Pour quelles raisons pourrait-elle en différer ?
+    L'accuracy de vignette est plus faible que l'accuracy de réglage.
+    Les images ne sont pas les mêmes, donc possiblement plus "dures"(qualité, cadrage, autre...).
+    Aussi, on a gardé le meilleur score de réglage avec sur les descriptions, pas les mises de côté. Par exemple, avec les mots uniques en anglais, l'accuracy mise de côté est supérieure à l'accuracy de réglage.
     """)
     return
 
@@ -474,9 +481,9 @@ def _(mo):
     mo.md(r"""
     **Votre réponse :**
 
-    1. ...
-    2. ...
-    3. ...
+    1. Oui, la sonde linéaire dépasse le zéro-shot à partir de 5 exemples par classe.
+    2. En se basant sur la courbe, la sonde linéaire bat l'approche classique, l'écart reste environ le même quelque-soit le nombre d'exemples.
+    3. S'il est trop compliqué d'avoir accès à des images annnotées
     """)
     return
 
@@ -499,15 +506,27 @@ def _(mo):
     return
 
 
-@app.function
-def rechercher(emb_requete, emb_corpus, k=5):
-    """Indices des k éléments du corpus les plus proches de la requête (similarité cosinus décroissante)."""
-    # TODO 3
-    raise NotImplementedError("À compléter")
+@app.cell
+def _(np):
+    def rechercher(emb_requete, emb_corpus, k=5):
+        """Indices des k éléments du corpus les plus proches de la requête (similarité cosinus décroissante)."""
+    
+        # requete[None, :] donne la forme (1, d)
+        requete = emb_requete[None, :]
+
+        # Pareil que TODO 1 : on normalise chaque vecteur
+        requete = requete / np.linalg.norm(requete, axis=1, keepdims=True)    # (1, d)
+        corpus = emb_corpus / np.linalg.norm(emb_corpus, axis=1, keepdims=True) # (N, d)
+
+        cos = (requete @ corpus.T) # (1, d) @ (d, N)
+
+        return np.argsort(-cos[0])[:k] # Le cos reçu est une matrice de une ligne, donc [0] pour trier la ligne
+
+    return (rechercher,)
 
 
 @app.cell(hide_code=True)
-def _(mo, ok_todo1, tests, tp):
+def _(mo, ok_todo1, rechercher, tests, tp):
     tp.bloquer_si(not ok_todo1, mo, "Terminez le TODO 1 d'abord.")
     ok_todo3, _affichage = tp.verifier(tests.tests_recherche(rechercher), mo)
     _affichage
@@ -547,6 +566,7 @@ def _(
     emb_corpus,
     mo,
     ok_todo3,
+    rechercher,
     requete,
     tp,
 ):
@@ -595,6 +615,7 @@ def _(
     ok_todo3,
     ok_todo4,
     presence,
+    rechercher,
     tp,
 ):
     tp.bloquer_si(not (ok_todo3 and ok_todo4), mo, "Terminez les TODO 3 et 4 pour évaluer le moteur.")
@@ -645,6 +666,7 @@ def _(
     mo,
     np,
     ok_todo3,
+    rechercher,
     tp,
 ):
     tp.bloquer_si(not ok_todo3, mo, "Terminez le TODO 3 d'abord.")
@@ -1093,6 +1115,7 @@ def _(
     np,
     ok_todo3,
     ok_todo4,
+    rechercher,
     tp,
 ):
     tp.bloquer_si(not (ok_todo3 and ok_todo4), mo, "Terminez les TODO 3 et 4 d'abord.")
