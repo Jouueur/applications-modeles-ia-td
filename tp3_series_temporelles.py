@@ -321,7 +321,7 @@ def _():
         # Dans chaque tranche : le début est l'entrée (le passé connu), la fin est la cible (à prévoir)
         X = tranches[:, :taille_entree]
         Y = tranches[:, taille_entree:]
-    
+
         return X, Y
 
     return (creer_fenetres,)
@@ -650,7 +650,7 @@ def _(nn):
             """Le modèle interne prédit des écarts par rapport à la dernière valeur observée."""
             # Dernière valeur de chaque fenêtre, forme (lot, 1)
             dernier = x[:, -1:]
-        
+    
             return self.modele(x - dernier) + dernier
 
     return (PrevisionNormalisee,)
@@ -974,7 +974,7 @@ def _(mo):
 def _(np):
     def precision_rappel(scores, etiquettes, seuil):
         """Renvoie (precision, rappel) pour les alertes scores > seuil."""
-    
+
         # Alert quand le score dépasse le  seuil
         alertes = np.asarray(scores) > seuil
 
@@ -987,7 +987,7 @@ def _(np):
 
         # Précision = vrais positifs / nombre d'alertes
         precision = vrais_positifs / alertes.sum() if alertes.sum() > 0 else 0.0
-    
+
         # Rappel = vrais positifs / nombre d'anomalies
         rappel = vrais_positifs / etiquettes.sum() if etiquettes.sum() > 0 else 0.0
 
@@ -1171,12 +1171,23 @@ def _(mo):
 
     1. Quel seuil retiendriez-vous si une panne de transformateur coûte 50 fois plus cher qu'un déplacement
        inutile ? Et si l'équipe ne peut traiter que deux alertes par semaine ?
+    Seuil au centile 52 des scores de validation.
+
+    Pour 2 alertes par semaines: 7*24=168h dans une semaine, /12=14 fenêtres par semaines. Donc on veut 2 fenêtres max dépassant le seuil par semaines (2/14=0.14) soit 14%. Il faut donc se placer au centiler 86.
+
     2. Le seuil choisi sur la validation donne-t-il, sur le test, les fausses alertes et les oublis que vous
        attendiez ? Les scores se répartissent-ils de la même façon sur les deux périodes ? Si ce n'est pas le
        cas, que faudrait-il prévoir pour un système qui reste en service plusieurs mois ?
+
+
+    Au centile 52, les résultats sont plutôt équivalents, mais au centile 86, on passe 22 a 3 fausses alertes, alors que on ne rate que 2 alertes de plus que la validataion (48->50).
+    Les scores ne sont pas exactement tépartis de la même façon, par exemple, notre seuil de "2 alertes par semaines" serait faussé, car il y a moins d'alertes de ce type dans le test.
+    Il faut recalculer le seuil avec des données récentes, et utiliser les période similaires des années précédentes.
+
+
     3. Quels types d'anomalies injectées sont les plus difficiles à détecter, et pourquoi ?
 
-    ...
+    Les plus faciles a détecter sont les dérives, et les plus faciles sont dificiles a trancher, les capteurs figés paraiessent les plus difficiles, en revache, je trouve les résultats du capteurs trop volatiles(changement entre périodes, et changements entre jours), rendant très dificile la lecture des erreurs.
     """)
     return
 
@@ -1196,13 +1207,13 @@ def _(mo):
     |---|---|---|
     | Problème métier | Anticiper une surchauffe du transformateur | Alerter l'opérateur sur un comportement anormal |
     | Baseline classique et son score | ... | ... |
-    | Modèle retenu et pourquoi | ... | ... |
-    | Métrique principale et score obtenu | ... | ... |
-    | Seuil ou réglage retenu, justification métier | ... | ... |
-    | Coût (entraînement, inférence, matériel) | ... | ... |
-    | Principaux cas d'échec | ... | ... |
-    | Le deep learning est-il justifié ici ? | ... | ... |
-    | Déployable en l'état ? Sinon, que manque-t-il ? | ... | ... |
+    | Modèle retenu et pourquoi | Ridge : meilleure MAE | Autoencodeur : meilleur détecteur, avec une AP de 0,557 et un F1 de 0,612 |
+    | Métrique principale et score obtenu | MAE sur le test, horizon de 24 h : 1,146 °C | AP sur le test : 0,557 |
+    | Seuil ou réglage retenu, justification métier | 96 h d'entrée, 24 h d'horizon ; pas de seuil | 	Centile 52 : coût minimal quand une panne coûte 20 à 50 fois plus qu'une fausse alerte ; centile 86 si l'équipe ne traite que 2 alertes par semaine |
+    | Coût (entraînement, inférence, matériel) | 0,13 s d'entraînement, 2 328 paramètres, CPU | moins de 30 s sur CPU |
+    | Principaux cas d'échec | Dérive du niveau de température selon les saisons | Capteur figé et dérive lente passent sous le seuil |
+    | Le deep learning est-il justifié ici ? | Non : aucun réseau ne bat la Ridge | Un peu : +0,11 d'AP sur l'ACP, mais l'écart est fragile |
+    | Déployable en l'état ? Sinon, que manque-t-il ? | Oui, avec un réentraînement régulier pour suivre la dérive | Non : rappel trop faible |
     """)
     return
 
@@ -1225,7 +1236,13 @@ def _(mo):
     classique a-t-elle fait jeu égal ou mieux ? Proposez une règle pratique pour décider, au début d'un
     projet, s'il faut investir dans un réseau de neurones.
 
-    ...
+    - td1: Le deep learning gagne
+    - td2:
+    - td3 - Prévoir la température: La méthode classique gagne (ridge)
+    - td3 - Détecter des anomalies: Le deep learning gagne de peu
+
+    Règle: Toujours commencer par une baseline bien réglée, ensuite, regarder si les descripteurs faits à la main risquent de ne pas suffire pour un modele de deep learning et si il existe un modèle pré-entrainé.
+    Pour finir, on regarde si les résultats du réseau justifient le temps de calcul et d'inférence.
     """)
     return
 
