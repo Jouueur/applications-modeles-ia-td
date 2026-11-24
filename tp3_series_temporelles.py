@@ -1187,7 +1187,7 @@ def _(mo):
 
     3. Quels types d'anomalies injectées sont les plus difficiles à détecter, et pourquoi ?
 
-    Les plus faciles a détecter sont les dérives, et les plus faciles sont dificiles a trancher, les capteurs figés paraiessent les plus difficiles, en revache, je trouve les résultats du capteurs trop volatiles(changement entre périodes, et changements entre jours), rendant très dificile la lecture des erreurs.
+    Les plus faciles a détecter sont les dérives, et les plus dificiles sont dificiles a trancher, les capteurs figés paraiessent les plus difficiles, en revache, je trouve les résultats du capteurs trop volatiles(changement entre périodes, et changements entre jours), rendant très dificile la lecture des erreurs.
     """)
     return
 
