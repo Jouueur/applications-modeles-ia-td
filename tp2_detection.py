@@ -312,7 +312,7 @@ def _(np):
 
         return liste_fin
 
-        
+    
 
     return (nms,)
 
@@ -546,7 +546,7 @@ def _(cv2, np):
         boites = []
         for i in range(1, n):  # Commencer a 1
             x, y, largeur, hauteur, aire = stats[i]
-        
+    
             if aire >= aire_min:    # Ignorer les aires trop petites
                 boites.append([x, y, x + largeur, y + hauteur]) # Ajouter la boite
 
@@ -586,8 +586,35 @@ def _(mo):
 @app.function
 def evaluer_detections(predictions, verites, seuil_iou=0.5):
     """predictions : liste de (boite, score) ; verites : liste de boîtes. Renvoie tp, fp, fn, precision, rappel."""
-    # TODO 4
-    raise NotImplementedError("À compléter")
+
+    preds = sorted(predictions, key=lambda ps: -ps[1])
+    libres = list(verites)
+    
+    tp, fp = 0, 0 # (tp) Vrai positifs, (fp) fausses alertes
+    
+    for boite, _ in preds:
+        meilleur_j, meilleur_iou = -1, -1 # initialise des indices non valides
+        
+        for j in range(len(libres) - 1, -1, -1):
+            
+            i = iou(boite, libres[j]) # Fonction du TODO 1
+            
+            if i > meilleur_iou:  # Si cette IoU est meilleure que la meilleure actuelle, on la garde
+                meilleur_iou, meilleur_j = i, j
+                
+        if meilleur_iou >= seuil_iou:
+            tp += 1  # +1 vrai positif
+            del libres[meilleur_j]
+        else:
+            fp += 1  # +1 faux positif
+
+    # Ceux qui restent dans la liste sont des faux négatifs (ils ont été oubliés)
+    fn = len(libres)
+    
+    precision = tp / (tp + fp) if (tp + fp) else 0
+    rappel = tp / (tp + fn) if (tp + fn) else 0
+    
+    return {"tp": tp, "fp": fp, "fn": fn, "precision": precision, "rappel": rappel}
 
 
 @app.cell(hide_code=True)
