@@ -757,8 +757,8 @@ def _(mo):
     mo.md(r"""
     **Votre réponse :**
 
-    1. ...
-    2. ...
+    1. La baseline fait des oublis.
+    2. Non, la baseline cherche des couleurs, donc ne pourrait pas détecter une personne, pour trouvé une absence de casque.
     """)
     return
 
@@ -878,9 +878,15 @@ def _(mo):
     mo.md(r"""
     **Votre réponse :**
 
-    1. ...
-    2. ...
-    3. ...
+    1. Les classes les mieux détectées, sont person et vest. Ce sont les boîtes les plus grosses, et elles font parties des classes les mieux représentées.
+
+    Les moins bien détectées sont no_googles, no gloves et no_boots. Elle font parti des classes les moins représentées, et des plus petitets taille de boîtes.
+    2. Le mAP@0.5:0.95 est l'AP calculée à 10 seuils (partant de 0.5), donc si le seuil monte, l'AP ne peut que baisser.
+
+    Les plus grands écarts sont goggles, helmet et gloves, tous des petits objets. Car plus la boite est petite, plus un écart de pixel est punitif pour l'IoU.
+    3. 298s (temps de mon training) * 3.3 (1/3 des images) * 10 (10 fois plus d'epochs) * 1.3 (416/320 pour la résolution)
+
+    = (multiplication par 42.9) 12784 secondes soit 3h30
     """)
     return
 

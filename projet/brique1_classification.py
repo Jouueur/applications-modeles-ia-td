@@ -123,11 +123,11 @@ def _(hog, local_binary_pattern, np):
         histogramme_lbp, _bords = np.histogram(carte_lbp, bins=P + 2, range=(0, P + 2))
         histogramme_lbp = histogramme_lbp / histogramme_lbp.sum()   # proportions : somme égale à 1
 
-    
+
         return np.concatenate([vecteur_hog, histogramme_lbp])
-    
-    
-    
+
+
+
         # puis gardez son score sur le test, mesuré une seule fois.
     score_baseline = None
     return descripteurs_brique, score_baseline
@@ -184,13 +184,14 @@ def _(
     _acc_va, _C, svm_baseline = _meilleur
 
     mo.md(f"Baseline classique : accuracy de validation = **{_acc_va:.1%}** (C = {_C}, choisi sur la validation parmi 1, 10 et 100).")
-
     return (ms_par_image_baseline,)
 
 
 @app.cell
 def _(mo, ms_par_image_baseline):
-    mo.md(f"temps de calcul des descripteurs : **{ms_par_image_baseline:.1f} ms par image**.")
+    mo.md(f"""
+    temps de calcul des descripteurs : **{ms_par_image_baseline:.1f} ms par image**.
+    """)
     return
 
 
