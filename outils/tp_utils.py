@@ -439,12 +439,31 @@ def matrice_confusion(y_vrai, y_pred, noms, taille: float = 9):
 MODELES = RACINE / "modeles"
 MODELES.mkdir(exist_ok=True)
 
-# Copie de la version d'octobre 2026 du jeu Construction-PPE (Ultralytics, AGPL-3.0) : celle du TD 2 et du modèle
-# fourni. Ultralytics a remplacé son archive le 3 novembre 2026 par une autre version (1 000 images, 12 classes,
-# sans partie test), incompatible avec le TD.
-PPE_URL = "https://github.com/FranklinB13/applications-modeles-ia-td/releases/download/donnees-construction-ppe/construction-ppe-td.zip"
-PPE_CLASSES = ["helmet", "gloves", "vest", "boots", "goggles", "none", "Person",
-               "no_helmet", "no_goggle", "no_gloves", "no_boots"]
+# Construction-PPE, version de novembre 2026 (Ultralytics, licence CC BY 4.0), téléchargé depuis l'archive officielle :
+# 800 images d'entraînement et 200 de validation, 12 classes, pas de partie test. preparer_construction_ppe en fait
+# trois parties, toujours les mêmes : la validation officielle devient le test, et 100 des 800 images d'entraînement
+# deviennent la validation. Les images sont réduites (plus grand côté 640 px) : le TD travaille en 320 ou 416 px.
+PPE_URL = "https://github.com/ultralytics/assets/releases/download/v0.0.0/construction-ppe.zip"
+PPE_CLASSES = ["helmet", "gloves", "vest", "boots", "goggles", "Person",
+               "no_helmet", "no_goggle", "no_gloves", "no_boots", "forklift", "no_vest"]
+PPE_ATTRIBUTION = ("Ultralytics Construction-PPE Dataset, Ultralytics team, November 2026, CC BY 4.0 "
+                   "(https://docs.ultralytics.com/datasets/detect/construction-ppe/, "
+                   "https://creativecommons.org/licenses/by/4.0/)")
+_PPE_COTE = 640           # plus grand côté des images après préparation, en pixels
+_PPE_N_VAL = 100          # images d'entraînement officielles mises de côté pour la validation
+_PPE_OFFICIEL = {"train": 800, "val": 200}
+_PPE_VERSION = "construction-ppe ultralytics 2026-11, 640 px, train 700 / val 100 / test 200"
+_PPE_MODIFICATIONS = f"""Construction-PPE, préparé pour les TD
+
+Source : {PPE_ATTRIBUTION}
+
+Modifications apportées par tp_utils.preparer_construction_ppe à l'archive officielle :
+- les images sont réduites (plus grand côté {_PPE_COTE} px, JPEG qualité 90) ; les annotations ne changent pas
+  (coordonnées relatives à la taille de l'image) ;
+- la validation officielle (200 images) devient la partie test ;
+- {_PPE_N_VAL} des 800 images d'entraînement officielles deviennent la validation (celles dont l'empreinte SHA-256
+  du nom de fichier est la plus petite : un tirage fixe, le même pour tous) ; les 700 autres restent l'entraînement.
+"""
 
 
 def _ecrire_config_yolo(config: Path, racine: Path, classes: list[str]) -> Path:
@@ -461,51 +480,103 @@ def _ecrire_config_yolo(config: Path, racine: Path, classes: list[str]) -> Path:
 
 
 def _ppe_complet(racine: Path) -> bool:
-    """Vrai si `racine` contient la version du TD : trois parties (train, val, test) et les 11 classes."""
-    parties = all((racine / "images" / p).is_dir() and (racine / "labels" / p).is_dir() for p in ("train", "val", "test"))
-    config = racine / "data.yaml"
-    return parties and config.exists() and "none" in config.read_text(encoding="utf-8", errors="replace")
+    """Vrai si `racine` contient la version préparée attendue (fichier VERSION.txt écrit en dernier)."""
+    version = racine / "VERSION.txt"
+    return version.exists() and version.read_text(encoding="utf-8", errors="replace").strip() == _PPE_VERSION
 
 
-def preparer_construction_ppe() -> Path:
-    """Télécharge (une fois) le jeu Construction-PPE et renvoie le chemin de son fichier de configuration YOLO.
+def ppe_pret() -> bool:
+    """Vrai si Construction-PPE est déjà téléchargé et préparé dans la bonne version."""
+    return _ppe_complet(DONNEES / "construction-ppe")
 
-    Un dossier incomplet, ou téléchargé dans une autre version, est remplacé automatiquement."""
+
+def _preparer_ppe_depuis_zip(archive: Path, cible: Path, progression=None) -> None:
+    """Écrit dans `cible` les trois parties (train, val, test) à partir de l'archive officielle."""
+    import hashlib
+    import re
+    import zipfile
+
+    import yaml
+
+    with zipfile.ZipFile(archive) as z:
+        noms = z.namelist()
+        configs = [n for n in noms if n.rsplit("/", 1)[-1] == "data.yaml"]
+        if len(configs) != 1:
+            raise ValueError("data.yaml introuvable dans l'archive")
+        classes = yaml.safe_load(z.read(configs[0]))["names"]
+        classes = [classes[i] for i in sorted(classes)] if isinstance(classes, dict) else list(classes)
+        if classes != PPE_CLASSES:
+            raise ValueError(f"classes inattendues : {classes}")
+        prefixe = configs[0][: -len("data.yaml")]
+        images = {}
+        for n in noms:
+            m = re.fullmatch(re.escape(prefixe) + r"images/(train|val)/([^/]+\.jpe?g)", n, flags=re.IGNORECASE)
+            if m:
+                images.setdefault(m.group(1), []).append(m.group(2))
+        comptes = {p: len(v) for p, v in images.items()}
+        if comptes != _PPE_OFFICIEL:
+            raise ValueError(f"nombre d'images inattendu : {comptes}")
+        mis_de_cote = set(sorted(images["train"], key=lambda f: hashlib.sha256(f.encode()).hexdigest())[:_PPE_N_VAL])
+        travail = [("val", f, "test") for f in sorted(images["val"])]
+        travail += [("train", f, "val" if f in mis_de_cote else "train") for f in sorted(images["train"])]
+        for p in ("train", "val", "test"):
+            (cible / "images" / p).mkdir(parents=True, exist_ok=True)
+            (cible / "labels" / p).mkdir(parents=True, exist_ok=True)
+        for partie_officielle, fichier, partie in (travail if progression is None else progression(travail)):
+            with z.open(f"{prefixe}images/{partie_officielle}/{fichier}") as f:
+                img = Image.open(f)
+                echelle = _PPE_COTE / max(img.size)
+                if echelle < 1:
+                    taille = (round(img.width * echelle), round(img.height * echelle))
+                    img.draft("RGB", taille)   # décodage JPEG directement à une taille réduite : plus rapide
+                    img = img.convert("RGB").resize(taille, Image.LANCZOS)
+                img.convert("RGB").save(cible / "images" / partie / fichier, quality=90)
+            etiquette = f"{prefixe}labels/{partie_officielle}/{Path(fichier).stem}.txt"
+            contenu = z.read(etiquette) if etiquette in noms else b""
+            (cible / "labels" / partie / f"{Path(fichier).stem}.txt").write_bytes(contenu)
+        for annexe in ("README.md", "LICENSE.txt"):
+            if prefixe + annexe in noms:
+                (cible / annexe).write_bytes(z.read(prefixe + annexe))
+    (cible / "MODIFICATIONS.txt").write_text(_PPE_MODIFICATIONS, encoding="utf-8")
+    (cible / "VERSION.txt").write_text(_PPE_VERSION + "\n", encoding="utf-8")   # en dernier : marque un dossier complet
+
+
+def preparer_construction_ppe(progression=None) -> Path:
+    """Télécharge (une fois, environ 650 Mo) le jeu Construction-PPE, le prépare et renvoie le chemin de son
+    fichier de configuration YOLO.
+
+    Un dossier incomplet, ou préparé dans une autre version, est remplacé automatiquement."""
     import shutil
     import urllib.error
     import zipfile
 
     racine = DONNEES / "construction-ppe"
     if not _ppe_complet(racine):
-        archive = DONNEES / "construction-ppe-td.zip"
+        for ancienne in ("construction-ppe.zip", "construction-ppe-td.zip"):   # archives d'anciennes versions du script
+            (DONNEES / ancienne).unlink(missing_ok=True)
+        archive = DONNEES / "construction-ppe-2026-11.zip"
         try:
             _telecharger(PPE_URL, archive)
         except urllib.error.HTTPError as e:
             raise RuntimeError(f"Le jeu Construction-PPE n'a pas pu être téléchargé (erreur {e.code}). "
                                "Prévenez l'enseignant.") from None
-        # On décompresse dans un dossier provisoire : le dossier définitif n'apparaît qu'une fois complet.
+        # On prépare dans un dossier provisoire : le dossier définitif n'apparaît qu'une fois complet.
         provisoire = DONNEES / "construction-ppe.part"
         shutil.rmtree(provisoire, ignore_errors=True)
         try:
-            with zipfile.ZipFile(archive) as z:
-                z.extractall(provisoire)
+            _preparer_ppe_depuis_zip(archive, provisoire, progression)
         except zipfile.BadZipFile:
+            shutil.rmtree(provisoire, ignore_errors=True)
             archive.unlink()
             raise RuntimeError("L'archive Construction-PPE est illisible. Relancez la cellule : elle sera téléchargée de nouveau.")
-        # Si l'archive range tout dans un sous-dossier unique, on le remonte d'un niveau.
-        contenu = [p for p in provisoire.iterdir() if not p.name.startswith(".")]
-        if len(contenu) == 1 and contenu[0].is_dir():
-            provisoire = contenu[0]
-        if not _ppe_complet(provisoire):
+        except (ValueError, KeyError) as e:
+            shutil.rmtree(provisoire, ignore_errors=True)
             archive.unlink()
-            shutil.rmtree(DONNEES / "construction-ppe.part", ignore_errors=True)
-            raise RuntimeError("L'archive Construction-PPE téléchargée n'a pas la structure attendue "
-                               "(images et labels en train, val et test). Prévenez l'enseignant.")
+            raise RuntimeError(f"L'archive Construction-PPE téléchargée n'est pas celle attendue ({e}). "
+                               "Prévenez l'enseignant.") from None
         shutil.rmtree(racine, ignore_errors=True)
         provisoire.rename(racine)
-        shutil.rmtree(DONNEES / "construction-ppe.part", ignore_errors=True)
         archive.unlink()
-        (DONNEES / "construction-ppe.zip").unlink(missing_ok=True)   # archive d'une ancienne version du script
     return _ecrire_config_yolo(racine / "ppe.yaml", racine, PPE_CLASSES)
 
 
@@ -531,7 +602,7 @@ def lire_annotations(chemin_image: Path):
 
 
 _COULEURS = ["#e6194b", "#3cb44b", "#ffe119", "#4363d8", "#f58231", "#911eb4", "#46f0f0", "#f032e6",
-             "#bcf60c", "#fabebe", "#008080"]
+             "#bcf60c", "#fabebe", "#008080", "#9a6324"]
 
 
 def dessiner_boites(image, boites, classes=None, noms=None, scores=None, epaisseur: int = 3):
@@ -1237,3 +1308,143 @@ def charger_ppo(chemin):
     from stable_baselines3 import PPO
 
     return PPO.load(str(chemin), device="cpu")
+
+# --------------------------------------------------------------------------
+# Schémas Git du mini-TP du Jour 5
+# --------------------------------------------------------------------------
+def _mpl():
+    import matplotlib.pyplot as plt
+    from matplotlib.patches import FancyArrowPatch, FancyBboxPatch
+
+    return plt, FancyArrowPatch, FancyBboxPatch
+
+
+_BLEU, _VERT, _ORANGE, _GRIS, _ENCRE = "#2f6db3", "#2e8b57", "#d9822b", "#8a8f98", "#22252a"
+
+
+def _boite(ax, x, y, l, h, titre, sous_titre="", couleur=_BLEU):
+    plt, FancyArrowPatch, FancyBboxPatch = _mpl()
+    ax.add_patch(FancyBboxPatch((x, y), l, h, boxstyle="round,pad=0.02,rounding_size=0.08",
+                                facecolor="white", edgecolor=couleur, linewidth=2))
+    ax.text(x + l / 2, y + h * (0.62 if sous_titre else 0.5), titre, ha="center", va="center",
+            fontsize=11, color=_ENCRE, weight="bold")
+    if sous_titre:
+        ax.text(x + l / 2, y + h * 0.3, sous_titre, ha="center", va="center", fontsize=9, color=_GRIS)
+
+
+def _fleche(ax, depart, arrivee, texte, couleur=_ENCRE, courbe=0.0, decalage=(0, 0.12), taille=10):
+    plt, FancyArrowPatch, FancyBboxPatch = _mpl()
+    ax.add_patch(FancyArrowPatch(depart, arrivee, arrowstyle="-|>", mutation_scale=16, linewidth=1.8,
+                                 color=couleur, connectionstyle=f"arc3,rad={courbe}", shrinkA=4, shrinkB=4))
+    mx, my = (depart[0] + arrivee[0]) / 2 + decalage[0], (depart[1] + arrivee[1]) / 2 + decalage[1]
+    ax.text(mx, my, texte, ha="center", va="center", fontsize=taille, color=couleur, family="monospace",
+            bbox=dict(facecolor="white", edgecolor="none", pad=1.5))
+
+
+def _toile(l, h, largeur_pouces):
+    plt, FancyArrowPatch, FancyBboxPatch = _mpl()
+    fig, ax = plt.subplots(figsize=(largeur_pouces, largeur_pouces * h / l))
+    ax.set_xlim(0, l)
+    ax.set_ylim(0, h)
+    ax.set_aspect("equal")
+    ax.axis("off")
+    return fig, ax
+
+
+def schema_zones_git():
+    """Les trois zones de Git sur un ordinateur, et le dépôt GitHub."""
+    plt, FancyArrowPatch, FancyBboxPatch = _mpl()
+    fig, ax = _toile(13, 4.4, 10)
+    ax.add_patch(FancyBboxPatch((0.2, 0.25), 9.4, 2.9, boxstyle="round,pad=0.02,rounding_size=0.1",
+                                facecolor="#f4f6f9", edgecolor=_GRIS, linewidth=1, linestyle="--"))
+    ax.text(0.45, 2.95, "votre ordinateur", fontsize=9, color=_GRIS, va="center")
+    _boite(ax, 0.5, 0.6, 2.4, 1.6, "dossier", "les fichiers\nque vous modifiez")
+    _boite(ax, 3.8, 0.6, 2.4, 1.6, "préparation", "ce qui partira\nau prochain commit")
+    _boite(ax, 7.1, 0.6, 2.3, 1.6, "dépôt local", "l'historique\n(.git)")
+    _boite(ax, 10.4, 0.6, 2.4, 1.6, "GitHub", "le dépôt du groupe", couleur=_VERT)
+    _fleche(ax, (2.9, 1.4), (3.8, 1.4), "add", decalage=(0, 0.32), taille=9)
+    _fleche(ax, (6.2, 1.4), (7.1, 1.4), "commit", decalage=(0, 0.32), taille=9)
+    _fleche(ax, (9.4, 1.4), (10.4, 1.4), "push", couleur=_VERT, decalage=(0, 0.32), taille=9)
+    _fleche(ax, (11.6, 2.2), (1.7, 2.2), "pull  (et clone, la première fois)", couleur=_ORANGE, courbe=0.2,
+            decalage=(0, 1.2))
+    fig.tight_layout()
+    return fig
+
+
+def _commit(ax, x, y, nom, couleur=_BLEU, plein=True):
+    plt, FancyArrowPatch, FancyBboxPatch = _mpl()
+    ax.add_patch(plt.Circle((x, y), 0.28, facecolor=couleur if plein else "white", edgecolor=couleur, linewidth=2,
+                            zorder=3))
+    ax.text(x, y, nom, ha="center", va="center", fontsize=10, color="white" if plein else couleur, weight="bold",
+            zorder=4)
+
+
+def _trait(ax, a, b, couleur=_GRIS):
+    plt, FancyArrowPatch, FancyBboxPatch = _mpl()
+    ax.plot([a[0], b[0]], [a[1], b[1]], color=couleur, linewidth=2, zorder=1)
+
+
+def schema_push_refuse():
+    """Pourquoi le second push est refusé, et ce que fait git pull."""
+    plt, FancyArrowPatch, FancyBboxPatch = _mpl()
+    fig, axes = plt.subplots(1, 2, figsize=(11, 3.6))
+    for ax in axes:
+        ax.set_xlim(0, 6)
+        ax.set_ylim(0, 4)
+        ax.set_aspect("equal")
+        ax.axis("off")
+    a, b = axes
+    a.set_title("A a poussé son commit A1, B veut pousser B1", fontsize=10, color=_ENCRE)
+    a.text(0.1, 3.1, "GitHub", fontsize=10, color=_VERT, weight="bold", va="center")
+    _trait(a, (1.6, 3.1), (2.8, 3.1))
+    _commit(a, 1.6, 3.1, "C0", _GRIS)
+    _commit(a, 2.8, 3.1, "A1", _VERT)
+    a.text(0.1, 1.2, "chez B", fontsize=10, color=_BLEU, weight="bold", va="center")
+    _trait(a, (1.6, 1.2), (2.8, 1.2))
+    _commit(a, 1.6, 1.2, "C0", _GRIS)
+    _commit(a, 2.8, 1.2, "B1", _BLEU)
+    a.add_patch(FancyArrowPatch((3.15, 1.4), (3.7, 2.85), arrowstyle="-|>", mutation_scale=16, color="#c0392b",
+                                linewidth=1.8, linestyle="--"))
+    a.text(3.75, 1.75, "push refusé :\nGitHub a A1,\nB ne l'a pas", fontsize=9, color="#c0392b", va="center")
+    b.set_title("git pull : B récupère A1 et fusionne (commit M), puis git push", fontsize=10, color=_ENCRE)
+    b.text(0.1, 2.0, "chez B", fontsize=10, color=_BLEU, weight="bold", va="center")
+    _trait(b, (1.4, 2.0), (2.6, 3.0))
+    _trait(b, (1.4, 2.0), (2.6, 1.0))
+    _trait(b, (2.6, 3.0), (3.9, 2.0))
+    _trait(b, (2.6, 1.0), (3.9, 2.0))
+    _commit(b, 1.4, 2.0, "C0", _GRIS)
+    _commit(b, 2.6, 3.0, "A1", _VERT)
+    _commit(b, 2.6, 1.0, "B1", _BLEU)
+    _commit(b, 3.9, 2.0, "M", _ORANGE)
+    b.add_patch(FancyArrowPatch((4.3, 2.0), (5.3, 2.0), arrowstyle="-|>", mutation_scale=16, color=_VERT,
+                                linewidth=1.8))
+    b.text(4.8, 2.35, "push", fontsize=10, color=_VERT, ha="center", family="monospace")
+    b.text(4.8, 1.45, "accepté", fontsize=9, color=_VERT, ha="center")
+    fig.tight_layout()
+    return fig
+
+
+def schema_branche():
+    """Une branche, une pull request, une fusion."""
+    plt, FancyArrowPatch, FancyBboxPatch = _mpl()
+    fig, ax = _toile(11, 3.6, 10)
+    ax.text(0.1, 2.6, "main", fontsize=10, color=_GRIS, weight="bold", va="center")
+    ax.text(0.1, 1.0, "mini-tp-lea", fontsize=10, color=_BLEU, weight="bold", va="center")
+    _trait(ax, (2.0, 2.6), (8.6, 2.6))
+    _trait(ax, (3.2, 2.6), (4.4, 1.0), _BLEU)
+    _trait(ax, (4.4, 1.0), (5.8, 1.0), _BLEU)
+    _trait(ax, (5.8, 1.0), (7.4, 2.6), _BLEU)
+    _commit(ax, 2.0, 2.6, "", _GRIS)
+    _commit(ax, 3.2, 2.6, "", _GRIS)
+    _commit(ax, 4.4, 1.0, "1", _BLEU)
+    _commit(ax, 5.8, 1.0, "2", _BLEU)
+    _commit(ax, 7.4, 2.6, "M", _ORANGE)
+    ax.text(3.0, 1.55, "git checkout -b", fontsize=9, color=_BLEU, family="monospace", ha="center")
+    ax.text(5.1, 0.35, "commits, puis git push -u origin mini-tp-lea", fontsize=9, color=_BLEU, family="monospace",
+            ha="center")
+    ax.text(8.95, 1.6, "sur GitHub :\npull request,\nrelecture par un\nautre membre,\nMerge", fontsize=9,
+            color=_ORANGE, va="center")
+    ax.annotate("", xy=(7.15, 2.35), xytext=(8.85, 1.6),
+                arrowprops=dict(arrowstyle="-|>", color=_ORANGE, linewidth=1.5))
+    fig.tight_layout()
+    return fig

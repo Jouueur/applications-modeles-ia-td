@@ -4,7 +4,8 @@ Module ING3 option IA, CY Tech
 
 Chaque TD est un notebook **marimo** : un simple fichier Python que l'on ouvre dans le navigateur, avec des
 cellules à exécuter, du code à compléter et des tests automatiques. Les fichiers se versionnent proprement
-avec Git : c'est votre copie de ce dépôt, complétée, que vous rendez à la fin du module.
+avec Git : vos TD complétés sont rendus à la fin du module, avec le projet, sur le dépôt de votre groupe
+(voir « Rendu »).
 
 Les TD sont mis en ligne ici au fur et à mesure, un par séance. **Vous clonez ce dépôt une seule fois**, au
 TD 1. Ensuite, au début de chaque séance, une seule commande récupère le nouveau TD dans votre dossier, à côté
@@ -130,7 +131,7 @@ git push
 | Données | Utilisées dans | Comment les obtenir |
 |---|---|---|
 | Oxford-IIIT Pet | TD 1 | Téléchargé automatiquement (`verifier_installation.py --donnees`) |
-| Construction-PPE (EPI sur chantier) | TD 2 | Téléchargé automatiquement (`verifier_installation.py --donnees`) |
+| Construction-PPE (EPI sur chantier) | TD 2, TD 4 | Téléchargé automatiquement (`verifier_installation.py --donnees`, environ 650 Mo) |
 | ETTh1 (transformateur électrique) | TD 3 | Téléchargé automatiquement |
 | SKAB (capteurs d'une pompe) | Projet, brique 3 | Téléchargé automatiquement |
 | Fashion-MNIST (vêtements) | TD 4, pour aller plus loin | Téléchargé automatiquement |
@@ -144,31 +145,43 @@ Les dossiers `donnees/`, `cache/`, `sorties/` et les poids téléchargés dans `
 ## Organisation du dépôt
 
 ```
-tp1_vision.py ... tp6_industrialisation.py   les TD, à compléter, mis en ligne un par un (le Jour 5 compte deux fichiers :
-                                            tp5a_graphes.py le matin, tp5b_renforcement.py l'après-midi)
+tp1_vision.py ... tp6_industrialisation.py   les TD, à compléter, mis en ligne un par un (le Jour 5 compte trois fichiers :
+                                            tp5_git_python_pytorch.py en ouverture, tp5a_graphes.py le matin,
+                                            tp5b_renforcement.py l'après-midi)
 outils/                                     code fourni (chargement, affichage, tests) : ne pas modifier
 cours/                                      diapositives de chaque jour (PDF), mises en ligne avec le TD, et sujet du projet
 recuperer_td.py                             récupère le TD suivant (uv run python recuperer_td.py)
 modeles/                                    modèles fournis et poids pré-entraînés téléchargés
-projet/                                     vos briques du projet Usine 4.0 (partez de brique_modele.py)
+projet/                                     le sujet du projet Usine 4.0 (SUJET.md)
 sorties/                                    résultats d'entraînement (non versionnés)
 __marimo__/                                 copies des notebooks avec leurs sorties, créées par marimo (à versionner)
 ```
 
 ## Rendu
 
-Faites des commits réguliers (au moins un par séance) et poussez-les sur votre dépôt privé (`git push`) :
-l'historique Git fait partie de l'évaluation.
+Faites des commits réguliers (au moins un par séance) et poussez-les (`git push`) : l'historique Git fait
+partie de l'évaluation.
 
 Un notebook marimo est un fichier Python : il contient votre code et vos réponses, mais pas vos résultats
 (figures, tableaux, scores). Pendant que vous travaillez, marimo enregistre donc à côté de chaque notebook une
-copie avec ses sorties, dans un dossier `__marimo__/` (par exemple `__marimo__/tp1_vision.html`, ou
-`projet/__marimo__/brique1_classification.html`). Ajoutez ces fichiers `.html` à vos commits : ce sont eux
-qui montrent ce que vous avez obtenu.
+copie avec ses sorties, dans un dossier `__marimo__/` (par exemple `__marimo__/tp1_vision.html`). Ajoutez ces
+fichiers `.html` à vos commits : ce sont eux qui montrent ce que vous avez obtenu.
+
+Tout se rend sur le **dépôt du groupe** du projet Usine 4.0 : le projet dans `projet/`, et les TD de chaque
+membre dans son propre dossier (`prenom_nom/`, avec les `.py` et les `.html`). Les TD comptent pour un bonus
+individuel. L'architecture de ce dépôt, le modèle de README et la façon de le créer sont dans
+`projet/SUJET.md`.
 
 ## Licences
 
 Le modèle fourni au TD 2, `modeles/tp2_yolov8n_ppe_20ep.pt`, est un YOLOv8n d'[Ultralytics](https://github.com/ultralytics/ultralytics)
-fine-tuné sur le jeu [Construction-PPE](https://docs.ultralytics.com/datasets/detect/construction-ppe/) ; les
-poids YOLOv8 et ce jeu sont distribués sous licence [AGPL-3.0](https://www.gnu.org/licenses/agpl-3.0.html),
-et ce modèle l'est donc aussi.
+fine-tuné sur le jeu Construction-PPE ; les poids YOLOv8 sont distribués sous licence
+[AGPL-3.0](https://www.gnu.org/licenses/agpl-3.0.html), et ce modèle l'est donc aussi.
+
+Le jeu Construction-PPE (TD 2 et TD 4) n'est pas copié dans ce dépôt : `outils/tp_utils.py` le télécharge depuis
+le site d'Ultralytics. Source : *Ultralytics Construction-PPE Dataset*, Ultralytics team, novembre 2026, licence
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+([documentation](https://docs.ultralytics.com/datasets/detect/construction-ppe/)). Modifications faites à la
+préparation : images réduites (640 px au plus sur le grand côté) ; la validation officielle (200 images) devient
+le test, et 100 des 800 images d'entraînement deviennent la validation (détail dans
+`donnees/construction-ppe/MODIFICATIONS.txt`).
