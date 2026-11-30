@@ -1,6 +1,6 @@
 import marimo
 
-__generated_with = "0.25.0"
+__generated_with = "0.25.1"
 app = marimo.App(
     width="medium",
     app_title="TD 5 - Mini-TP Git, Python et PyTorch",
@@ -27,7 +27,20 @@ def _():
     import tp_utils as tp
 
     plt.rcParams["figure.dpi"] = 90
-    return DataLoader, LogisticRegression, Path, TensorDataset, load_digits, mo, nn, np, plt, tests, torch, tp
+    return (
+        DataLoader,
+        LogisticRegression,
+        Path,
+        TensorDataset,
+        load_digits,
+        mo,
+        nn,
+        np,
+        plt,
+        tests,
+        torch,
+        tp,
+    )
 
 
 @app.cell(hide_code=True)
@@ -351,29 +364,33 @@ def _(mo):
     `images = load_digits().images` a la forme `(1797, 8, 8)`. Sans exécuter de code, donnez la forme de chaque
     résultat ci-dessous, sous forme de tuple, par exemple `(1797, 8)`.
 
-    - a. `images[0]`
-    - b. `images.reshape(len(images), -1)`
-    - c. `images.mean(axis=0)`
-    - d. `images.mean(axis=(1, 2))`
-    - e. `images[:, None]`
+    - a. `images[0]` -> (8, 8)
+    - b. `images.reshape(len(images), -1)` ->
+    - c. `images.mean(axis=0)` ->
+    - d. `images.mean(axis=(1, 2))` ->
+    - e. `images[:, None]` ->
     """)
     return
 
 
-@app.cell
-def _():
-    def formes():
-        """Vos réponses : un tuple par question."""
-        # TODO 1
-        raise NotImplementedError("À compléter")
-    return (formes,)
+@app.function
+def formes():
+    """Vos réponses : un tuple par question."""
+    # TODO 1
+    return {
+        "a": (8, 8),
+        "b": (1797, 64),
+        "c": (8, 8),
+        "d": (1797,),
+        "e": (1797, 1, 8, 8),
+    }
 
 
 @app.cell(hide_code=True)
-def _(formes, mo, tests, tp):
+def _(mo, tests, tp):
     ok_todo1, _affichage = tp.verifier(tests.tests_formes(formes), mo)
     _affichage
-    return (ok_todo1,)
+    return
 
 
 @app.cell(hide_code=True)
@@ -414,17 +431,15 @@ def _(mo):
     return
 
 
-@app.cell
-def _(np):
-    def normaliser(X_train, X):
-        """Centre et réduit chaque colonne de X avec la moyenne et l'écart-type de X_train."""
-        # TODO 2
-        raise NotImplementedError("À compléter")
-    return (normaliser,)
+@app.function
+def normaliser(X_train, X):
+    """Centre et réduit chaque colonne de X avec la moyenne et l'écart-type de X_train."""
+    # TODO 2
+    raise NotImplementedError("À compléter")
 
 
 @app.cell(hide_code=True)
-def _(mo, normaliser, tests, tp):
+def _(mo, tests, tp):
     ok_todo2, _affichage = tp.verifier(tests.tests_normaliser(normaliser), mo)
     _affichage
     return (ok_todo2,)
@@ -454,6 +469,7 @@ def _(nn):
         def forward(self, x):  # x : (n, 64)
             # TODO 3 : renvoyez les scores, de forme (n, 10)
             raise NotImplementedError("À compléter")
+
     return (Classifieur,)
 
 
@@ -477,7 +493,18 @@ def _(mo):
 
 
 @app.cell
-def _(DataLoader, TensorDataset, X_tr, X_va, mo, normaliser, ok_todo2, torch, tp, y_tr, y_va):
+def _(
+    DataLoader,
+    TensorDataset,
+    X_tr,
+    X_va,
+    mo,
+    ok_todo2,
+    torch,
+    tp,
+    y_tr,
+    y_va,
+):
     tp.bloquer_si(not ok_todo2, mo, "Terminez le TODO 2 pour préparer les données.")
     _x_tr = torch.tensor(normaliser(X_tr, X_tr), dtype=torch.float32)
     _x_va = torch.tensor(normaliser(X_tr, X_va), dtype=torch.float32)
@@ -501,17 +528,15 @@ def _(mo):
     return
 
 
-@app.cell
-def _(np):
-    def une_epoque(modele, chargeur, critere, optimiseur):
-        """Parcourt une fois les données d'entraînement. Renvoie la moyenne des pertes des lots."""
-        # TODO 4
-        raise NotImplementedError("À compléter")
-    return (une_epoque,)
+@app.function
+def une_epoque(modele, chargeur, critere, optimiseur):
+    """Parcourt une fois les données d'entraînement. Renvoie la moyenne des pertes des lots."""
+    # TODO 4
+    raise NotImplementedError("À compléter")
 
 
 @app.cell(hide_code=True)
-def _(mo, tests, tp, une_epoque):
+def _(mo, tests, tp):
     ok_todo4, _affichage = tp.verifier(tests.tests_une_epoque(une_epoque), mo)
     _affichage
     return (ok_todo4,)
@@ -529,17 +554,15 @@ def _(mo):
     return
 
 
-@app.cell
-def _(torch):
-    def evaluer(modele, chargeur):
-        """Taux de bonnes réponses du modèle sur les données du chargeur."""
-        # TODO 5
-        raise NotImplementedError("À compléter")
-    return (evaluer,)
+@app.function
+def evaluer(modele, chargeur):
+    """Taux de bonnes réponses du modèle sur les données du chargeur."""
+    # TODO 5
+    raise NotImplementedError("À compléter")
 
 
 @app.cell(hide_code=True)
-def _(evaluer, mo, tests, tp):
+def _(mo, tests, tp):
     ok_todo5, _affichage = tp.verifier(tests.tests_evaluer(evaluer), mo)
     _affichage
     return (ok_todo5,)
@@ -558,8 +581,24 @@ def _(mo):
 
 
 @app.cell
-def _(Classifieur, LogisticRegression, X_tr, X_va, chargeur, chargeur_val, evaluer, mo, nn, normaliser, ok_todo3,
-      ok_todo4, ok_todo5, plt, torch, tp, une_epoque, y_tr, y_va):
+def _(
+    Classifieur,
+    LogisticRegression,
+    X_tr,
+    X_va,
+    chargeur,
+    chargeur_val,
+    mo,
+    nn,
+    ok_todo3,
+    ok_todo4,
+    ok_todo5,
+    plt,
+    torch,
+    tp,
+    y_tr,
+    y_va,
+):
     tp.bloquer_si(not (ok_todo3 and ok_todo4 and ok_todo5), mo, "Terminez les TODO 3, 4 et 5 pour lancer l'entraînement.")
     torch.manual_seed(0)
     modele = Classifieur()
@@ -619,7 +658,7 @@ def _(mo):
 
 
 @app.cell
-def _(Classifieur, torch):
+def _():
     def sauver(modele, chemin):
         # TODO 6
         raise NotImplementedError("À compléter")
@@ -627,6 +666,7 @@ def _(Classifieur, torch):
     def recharger(chemin):
         # TODO 6
         raise NotImplementedError("À compléter")
+
     return recharger, sauver
 
 
@@ -640,7 +680,17 @@ def _(Classifieur, Path, mo, recharger, sauver, tests, tp):
 
 
 @app.cell
-def _(Path, chargeur_val, evaluer, mo, modele, ok_todo6, recharger, sauver, score_final, tp):
+def _(
+    Path,
+    chargeur_val,
+    mo,
+    modele,
+    ok_todo6,
+    recharger,
+    sauver,
+    score_final,
+    tp,
+):
     tp.bloquer_si(not ok_todo6, mo, "Terminez le TODO 6.")
     _chemin = Path(mo.notebook_dir()) / "sorties" / "mini_tp_classifieur.pt"
     sauver(modele, _chemin)
