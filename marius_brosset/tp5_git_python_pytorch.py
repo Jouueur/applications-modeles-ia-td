@@ -470,11 +470,15 @@ def _(nn):
         def __init__(self):
             super().__init__()
             # TODO 3 : définissez les couches
-            raise NotImplementedError("À compléter")
+            self.reseau = nn.Sequential(
+                nn.Linear(64, 32),   # 64 entrées, 32 neuronnes cachés
+                nn.ReLU(),           # ReLu
+                nn.Linear(32, 10),   # 10 classes de sorties
+            )
 
         def forward(self, x):  # x : (n, 64)
             # TODO 3 : renvoyez les scores, de forme (n, 10)
-            raise NotImplementedError("À compléter")
+            return self.reseau(x)
 
     return (Classifieur,)
 
