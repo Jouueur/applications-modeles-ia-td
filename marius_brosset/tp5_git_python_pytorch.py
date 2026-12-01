@@ -431,15 +431,21 @@ def _(mo):
     return
 
 
-@app.function
-def normaliser(X_train, X):
-    """Centre et réduit chaque colonne de X avec la moyenne et l'écart-type de X_train."""
-    # TODO 2
-    raise NotImplementedError("À compléter")
+@app.cell
+def _(np):
+    def normaliser(X_train, X):
+        """Centre et réduit chaque colonne de X avec la moyenne et l'écart-type de X_train."""
+        # TODO 2
+        moyenne = X_train.mean(axis=0)               # (64,)
+        ecart = X_train.std(axis=0)                  # (64,)
+        ecart = np.where(ecart == 0, 1.0, ecart)     # pixels constants : on divise par 1
+        return (X - moyenne) / ecart                 # (n, 64) - (64,) : broadcasting
+
+    return (normaliser,)
 
 
 @app.cell(hide_code=True)
-def _(mo, tests, tp):
+def _(mo, normaliser, tests, tp):
     ok_todo2, _affichage = tp.verifier(tests.tests_normaliser(normaliser), mo)
     _affichage
     return (ok_todo2,)
@@ -499,6 +505,7 @@ def _(
     X_tr,
     X_va,
     mo,
+    normaliser,
     ok_todo2,
     torch,
     tp,
@@ -590,6 +597,7 @@ def _(
     chargeur_val,
     mo,
     nn,
+    normaliser,
     ok_todo3,
     ok_todo4,
     ok_todo5,
