@@ -464,8 +464,8 @@ def _(mo):
     return
 
 
-@app.cell
-def _(nn):
+app._unparsable_cell(
+    r"""
     class Classifieur(nn.Module):
         def __init__(self):
             super().__init__()
@@ -478,9 +478,10 @@ def _(nn):
 
         def forward(self, x):  # x : (n, 64)
             # TODO 3 : renvoyez les scores, de forme (n, 10)
-            return self.reseau(x)
-
-    return (Classifieur,)
+            return self.reseau(x
+    """,
+    name="_"
+)
 
 
 @app.cell(hide_code=True)
@@ -527,6 +528,11 @@ def _(
     return chargeur, chargeur_val
 
 
+@app.cell
+def _():
+    return
+
+
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
@@ -543,7 +549,16 @@ def _(mo):
 def une_epoque(modele, chargeur, critere, optimiseur):
     """Parcourt une fois les données d'entraînement. Renvoie la moyenne des pertes des lots."""
     # TODO 4
-    raise NotImplementedError("À compléter")
+    modele.train()                         # mode entraînement (active Dropout, BatchNorm...)
+    pertes = []
+    for x, y in chargeur:                  # un lot : x (64, 64), y (64,)
+        optimiseur.zero_grad()             # 1. efface les gradients du lot précédent
+        scores = modele(x)                 # 2. scores (64, 10)
+        perte = critere(scores, y)         #    perte du lot (un tenseur à 1 valeur)
+        perte.backward()                   # 3. rétropropagation : calcule les gradients
+        optimiseur.step()                  # 4. met à jour les poids
+        pertes.append(perte.item())        # .item() : tenseur -> nombre Python
+    return sum(pertes) / len(pertes)
 
 
 @app.cell(hide_code=True)
