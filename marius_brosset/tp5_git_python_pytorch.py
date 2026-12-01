@@ -580,15 +580,23 @@ def _(mo):
     return
 
 
-@app.function
-def evaluer(modele, chargeur):
-    """Taux de bonnes réponses du modèle sur les données du chargeur."""
-    # TODO 5
-    raise NotImplementedError("À compléter")
+@app.cell
+def _(torch):
+    def evaluer(modele, chargeur):
+        """Taux de bonnes réponses du modèle sur les données du chargeur."""
+        # TODO 5
+        modele.eval()
+        bons = 0
+        with torch.no_grad():
+            for xb, yb in chargeur:
+                bons += (modele(xb).argmax(dim=1) == yb).sum().item()
+        return bons / len(chargeur.dataset)
+
+    return (evaluer,)
 
 
 @app.cell(hide_code=True)
-def _(mo, tests, tp):
+def _(evaluer, mo, tests, tp):
     ok_todo5, _affichage = tp.verifier(tests.tests_evaluer(evaluer), mo)
     _affichage
     return (ok_todo5,)
@@ -614,6 +622,7 @@ def _(
     X_va,
     chargeur,
     chargeur_val,
+    evaluer,
     mo,
     nn,
     normaliser,
@@ -710,6 +719,7 @@ def _(Classifieur, Path, mo, recharger, sauver, tests, tp):
 def _(
     Path,
     chargeur_val,
+    evaluer,
     mo,
     modele,
     ok_todo6,
