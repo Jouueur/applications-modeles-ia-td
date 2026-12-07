@@ -68,7 +68,16 @@ COUTS_POMPE = {
 # --------------------------------------------------------------------------
 # Hyperparamètres retenus (choisis sur la validation, puis figés ici)
 # --------------------------------------------------------------------------
-HP_CLASSIF = {}
+HP_CLASSIF = {
+    # Fine-tuning d'EfficientNet-B0 (TD 1, étape 6). Valeurs de départ = meilleure configuration du TD,
+    # à revoir sur la validation NEU.
+    "n_etages_degeles": 4,
+    "epoques": 3,
+    "lr_tete": 3e-3,
+    "lr_backbone": 3e-4,
+    "taille": 160,          # résolution d'entraînement (CPU)
+    "pre_redim": 184,
+}
 HP_DETECTION = {}
 HP_RARES = {"classe_reduite": None, "n_images": 15}
 HP_POMPES = {}
