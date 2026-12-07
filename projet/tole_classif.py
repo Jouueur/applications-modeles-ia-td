@@ -8,6 +8,7 @@ Deep learning : EfficientNet-B0 pré-entraîné sur ImageNet, de deux façons (T
 Code repris de l'ancien notebook projet/brique1_classification.py (supprimé) et du TD 1
 (boucle de réglage du SVM : étape 5 ; feature extraction : étape 4 ; fine-tuning : étape 6).
 """
+import json
 import time
 
 import joblib
@@ -179,39 +180,84 @@ def entrainer_finetune(images_train, y_train, images_val, y_val, n_classes, hp):
 
 
 # --------------------------------------------------------------------------
+# Comparaison des temps
+# --------------------------------------------------------------------------
+FICHIER_TEMPS = commun.POIDS / "tole_classif_temps_entrainement.json"
+
+
+def lire_temps_entrainement():
+    """Durées d'entraînement mesurées lors du dernier entraînement de chaque méthode (en secondes).
+    Elles sont gardées à côté des poids : quand un modèle est seulement rechargé, on connaît encore son coût."""
+    if FICHIER_TEMPS.exists():
+        return json.loads(FICHIER_TEMPS.read_text(encoding="utf-8"))
+    return {}
+
+
+def sauver_temps_entrainement(temps):
+    FICHIER_TEMPS.write_text(json.dumps(temps, indent=2), encoding="utf-8")
+
+
+@torch.no_grad()
+def mesurer_inference(predire_une_image, chemins, n_images=50, n_echauffement=5):
+    """Temps médian (ms) pour classer UNE image, du prétraitement à la classe prédite : c'est la situation de la
+    ligne, où les images arrivent une par une. Les images sont chargées en mémoire avant la mesure, pour que le
+    disque ne compte pas (sinon la première méthode mesurée serait pénalisée). Mesure identique pour toutes."""
+    images = [Image.open(c).copy() for c in chemins[:n_images]]   # .copy() force la lecture complète du fichier
+    for im in images[:n_echauffement]:            # échauffement : premiers appels plus lents (allocations, caches)
+        predire_une_image(im)
+    durees = []
+    for im in images:
+        debut = time.perf_counter()
+        predire_une_image(im)
+        durees.append((time.perf_counter() - debut) * 1000)
+    return float(np.median(durees))
+
+
+def afficher_tableau(lignes):
+    """Affiche une liste de dictionnaires sous forme de tableau texte."""
+    colonnes = list(lignes[0])
+    largeurs = [max(len(str(c)), *(len(str(l[c])) for l in lignes)) for c in colonnes]
+    print(" | ".join(str(c).ljust(w) for c, w in zip(colonnes, largeurs)))
+    print("-+-".join("-" * w for w in largeurs))
+    for l in lignes:
+        print(" | ".join(str(l[c]).ljust(w) for c, w in zip(colonnes, largeurs)))
+
+
+# --------------------------------------------------------------------------
 # Étape du pipeline
 # --------------------------------------------------------------------------
 def lancer(reentrainer: bool = False):
     images_train, y_train, images_val, y_val, images_test, y_test, noms = commun.charger_neu()
+    temps = lire_temps_entrainement()
+    hp = commun.HP_CLASSIF
 
     # Référence : chargée si déjà sauvegardée, sinon entraînée puis sauvegardée.
-    f_va, ms_par_image = calculer_descripteurs(images_val)
+    f_va, _ = calculer_descripteurs(images_val)
     if FICHIER_BASELINE.exists() and not reentrainer:
         svm_baseline = joblib.load(FICHIER_BASELINE)
     else:
+        debut = time.perf_counter()               # entraînement = descripteurs de l'entraînement + grille sur C
         f_tr, _ = calculer_descripteurs(images_train)
         svm_baseline, C, _ = entrainer_baseline(f_tr, y_train, f_va, y_val)
+        temps["baseline"] = round(time.perf_counter() - debut, 1)
         joblib.dump(svm_baseline, FICHIER_BASELINE)
         print(f"Baseline : C = {C} (choisi sur la validation)")
     acc_va = float(np.mean(svm_baseline.predict(f_va) == np.asarray(y_val)))
-    print(f"Baseline classique : accuracy de validation = {acc_va:.1%}, descripteurs : {ms_par_image:.1f} ms/image")
-    resultats = {"baseline": {"accuracy_val": acc_va, "ms_par_image": ms_par_image}}
 
     # Feature extraction : même logique (charger si sauvegardé, sinon entraîner puis sauvegarder).
-    e_va, ms_fe = calculer_embeddings(images_val, y_val)
+    e_va, _ = calculer_embeddings(images_val, y_val)
     if FICHIER_FE.exists() and not reentrainer:
         clf_fe = joblib.load(FICHIER_FE)
     else:
+        debut = time.perf_counter()               # entraînement = embeddings de l'entraînement + grille sur C
         e_tr, _ = calculer_embeddings(images_train, y_train)
         clf_fe, C, _ = entrainer_feature_extraction(e_tr, y_train, e_va, y_val)
+        temps["feature_extraction"] = round(time.perf_counter() - debut, 1)
         joblib.dump(clf_fe, FICHIER_FE)
         print(f"Feature extraction : C = {C} (choisi sur la validation)")
     acc_fe = float(np.mean(clf_fe.predict(e_va) == np.asarray(y_val)))
-    print(f"EfficientNet-B0 + régression logistique : accuracy de validation = {acc_fe:.1%}, {ms_fe:.1f} ms/image")
-    resultats["feature_extraction"] = {"accuracy_val": acc_fe, "ms_par_image": ms_fe}
 
     # Fine-tuning : réglages lus dans commun.HP_CLASSIF.
-    hp = commun.HP_CLASSIF
     if FICHIER_FT.exists() and not reentrainer:
         sauvegarde = torch.load(FICHIER_FT, map_location="cpu")
         modele_ft = construire_modele(len(noms))
@@ -222,12 +268,37 @@ def lancer(reentrainer: bool = False):
         modele_ft, historique = entrainer_finetune(images_train, y_train, images_val, y_val, len(noms), hp)
         etat = {k: v.detach().cpu() for k, v in modele_ft.state_dict().items()}
         torch.save({"etat": etat, "historique": historique}, FICHIER_FT)
+    temps["finetune"] = historique.get("duree_s")
     ds_va = tp.DatasetImages(images_val, y_val, tp.transformation(hp["taille"]), pre_redim=hp["pre_redim"])
     pred_ft, _ = tp.predire(modele_ft, ds_va)
     acc_ft = float(np.mean(pred_ft == np.asarray(y_val)))
-    print(f"EfficientNet-B0 fine-tuné ({historique['config']['n_etages_degeles']} étages dégelés) : "
-          f"accuracy de validation = {acc_ft:.1%} (entraînement : {historique.get('duree_s', '?')} s)")
-    resultats["finetune"] = {"accuracy_val": acc_ft, "historique": historique}
+    sauver_temps_entrainement(temps)
+
+    # Tableau comparatif : même validation, même métrique, temps mesurés de la même façon.
+    modele_fe = retirer_tete(tp.charger_modele("efficientnet_b0")).eval()
+    t_fe, t_ft = tp.transformation(224), tp.transformation(hp["taille"])
+    modele_ft.eval()
+    predicteurs = {
+        "baseline": lambda im: svm_baseline.predict(descripteurs(im)[None])[0],
+        "feature_extraction": lambda im: clf_fe.predict(modele_fe(t_fe(im.convert("RGB"))[None]).numpy())[0],
+        "finetune": lambda im: int(modele_ft(t_ft(im.convert("RGB"))[None]).argmax(1)[0]),
+    }
+    infos = {
+        "baseline": ("HOG + LBP + SVM", acc_va),
+        "feature_extraction": ("EfficientNet-B0 figé + régression logistique", acc_fe),
+        "finetune": (f"EfficientNet-B0 fine-tuné ({historique['config']['n_etages_degeles']} étages)", acc_ft),
+    }
+    lignes = []
+    for cle, (nom, acc) in infos.items():
+        lignes.append({
+            "méthode": nom,
+            "accuracy val": f"{acc:.1%}",
+            "erreurs": f"{round((1 - acc) * len(y_val))} / {len(y_val)}",
+            "entraînement (s)": temps.get(cle, "?"),
+            "inférence (ms/image)": round(mesurer_inference(predicteurs[cle], images_val), 1),
+        })
+    afficher_tableau(lignes)
 
     # TODO : résultats par classe (matrice de confusion), puis évaluation unique sur le test.
-    commun.sauver_resultats(NOM, resultats)
+    commun.sauver_resultats(NOM, {"comparaison_validation": lignes, "historique_finetune": historique,
+                                  "machine": f"{tp.appareil()}, {torch.get_num_threads()} threads"})
