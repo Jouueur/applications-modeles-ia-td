@@ -8,7 +8,6 @@ Deep learning : EfficientNet-B0 pré-entraîné sur ImageNet, de deux façons (T
 Code repris de l'ancien notebook projet/brique1_classification.py (supprimé) et du TD 1
 (boucle de réglage du SVM : étape 5 ; feature extraction : étape 4 ; fine-tuning : étape 6).
 """
-import json
 import time
 
 import joblib
@@ -182,45 +181,7 @@ def entrainer_finetune(images_train, y_train, images_val, y_val, n_classes, hp):
 # --------------------------------------------------------------------------
 # Comparaison des temps
 # --------------------------------------------------------------------------
-FICHIER_TEMPS = commun.POIDS / "tole_classif_temps_entrainement.json"
-
-
-def lire_temps_entrainement():
-    """Durées d'entraînement mesurées lors du dernier entraînement de chaque méthode (en secondes).
-    Elles sont gardées à côté des poids : quand un modèle est seulement rechargé, on connaît encore son coût."""
-    if FICHIER_TEMPS.exists():
-        return json.loads(FICHIER_TEMPS.read_text(encoding="utf-8"))
-    return {}
-
-
-def sauver_temps_entrainement(temps):
-    FICHIER_TEMPS.write_text(json.dumps(temps, indent=2), encoding="utf-8")
-
-
-@torch.no_grad()
-def mesurer_inference(predire_une_image, chemins, n_images=50, n_echauffement=5):
-    """Temps médian (ms) pour classer UNE image, du prétraitement à la classe prédite : c'est la situation de la
-    ligne, où les images arrivent une par une. Les images sont chargées en mémoire avant la mesure, pour que le
-    disque ne compte pas (sinon la première méthode mesurée serait pénalisée). Mesure identique pour toutes."""
-    images = [Image.open(c).copy() for c in chemins[:n_images]]   # .copy() force la lecture complète du fichier
-    for im in images[:n_echauffement]:            # échauffement : premiers appels plus lents (allocations, caches)
-        predire_une_image(im)
-    durees = []
-    for im in images:
-        debut = time.perf_counter()
-        predire_une_image(im)
-        durees.append((time.perf_counter() - debut) * 1000)
-    return float(np.median(durees))
-
-
-def afficher_tableau(lignes):
-    """Affiche une liste de dictionnaires sous forme de tableau texte."""
-    colonnes = list(lignes[0])
-    largeurs = [max(len(str(c)), *(len(str(l[c])) for l in lignes)) for c in colonnes]
-    print(" | ".join(str(c).ljust(w) for c, w in zip(colonnes, largeurs)))
-    print("-+-".join("-" * w for w in largeurs))
-    for l in lignes:
-        print(" | ".join(str(l[c]).ljust(w) for c, w in zip(colonnes, largeurs)))
+# Mesure des temps d'inférence et affichage du tableau : fonctions partagées, dans commun.py.
 
 
 # --------------------------------------------------------------------------
@@ -228,7 +189,7 @@ def afficher_tableau(lignes):
 # --------------------------------------------------------------------------
 def lancer(reentrainer: bool = False):
     images_train, y_train, images_val, y_val, images_test, y_test, noms = commun.charger_neu()
-    temps = lire_temps_entrainement()
+    temps = commun.lire_temps_entrainement(NOM)
     hp = commun.HP_CLASSIF
 
     # Référence : chargée si déjà sauvegardée, sinon entraînée puis sauvegardée.
@@ -272,7 +233,7 @@ def lancer(reentrainer: bool = False):
     ds_va = tp.DatasetImages(images_val, y_val, tp.transformation(hp["taille"]), pre_redim=hp["pre_redim"])
     pred_ft, _ = tp.predire(modele_ft, ds_va)
     acc_ft = float(np.mean(pred_ft == np.asarray(y_val)))
-    sauver_temps_entrainement(temps)
+    commun.sauver_temps_entrainement(NOM, temps)
 
     # Tableau comparatif : même validation, même métrique, temps mesurés de la même façon.
     modele_fe = retirer_tete(tp.charger_modele("efficientnet_b0")).eval()
@@ -295,9 +256,9 @@ def lancer(reentrainer: bool = False):
             "accuracy val": f"{acc:.1%}",
             "erreurs": f"{round((1 - acc) * len(y_val))} / {len(y_val)}",
             "entraînement (s)": temps.get(cle, "?"),
-            "inférence (ms/image)": round(mesurer_inference(predicteurs[cle], images_val), 1),
+            "inférence (ms/image)": round(commun.mesurer_inference(predicteurs[cle], images_val), 1),
         })
-    afficher_tableau(lignes)
+    commun.afficher_tableau(lignes)
 
     # TODO : résultats par classe (matrice de confusion), puis évaluation unique sur le test.
     commun.sauver_resultats(NOM, {"comparaison_validation": lignes, "historique_finetune": historique,

@@ -78,7 +78,17 @@ HP_CLASSIF = {
     "taille": 160,          # résolution d'entraînement (CPU)
     "pre_redim": 184,
 }
-HP_DETECTION = {}
+HP_DETECTION = {
+    # YOLOv8n (TD 2, étape 11), on passe a 05 epochs.
+    "epoques": 50,
+    "taille": 320,
+    "batch": 16,
+    # Une boîte est juste si son IoU avec un défaut annoté atteint ce seuil (fixé à l'avance, comme au TD :
+    # les défauts ont des contours flous, deux annotateurs ne les placeraient pas au pixel près).
+    "seuil_iou": 0.3,
+    # Baseline classique : grille de réglages (flou, seuil en écarts-types, aire minimale), choisis sur la validation.
+    "grille_baseline": {"sigma": (5, 10, 25), "k": (1.5, 2.0, 2.5, 3.0), "aire": (50, 150, 400)},
+}
 HP_RARES = {"classe_reduite": None, "n_images": 15}
 HP_POMPES = {}
 
@@ -91,6 +101,47 @@ def sauver_resultats(nom: str, resultats: dict) -> Path:
     chemin = SORTIES / f"{nom}.json"
     chemin.write_text(json.dumps(resultats, indent=2, ensure_ascii=False, default=str), encoding="utf-8")
     return chemin
+
+
+def lire_temps_entrainement(nom: str) -> dict:
+    """Durées d'entraînement (s) mesurées lors du dernier entraînement de chaque méthode d'une étape.
+    Elles sont gardées à côté des poids : quand un modèle est seulement rechargé, on connaît encore son coût."""
+    chemin = POIDS / f"{nom}_temps_entrainement.json"
+    return json.loads(chemin.read_text(encoding="utf-8")) if chemin.exists() else {}
+
+
+def sauver_temps_entrainement(nom: str, temps: dict) -> None:
+    (POIDS / f"{nom}_temps_entrainement.json").write_text(json.dumps(temps, indent=2), encoding="utf-8")
+
+
+def mesurer_inference(predire_une_image, chemins, n_images=50, n_echauffement=5):
+    """Temps médian (ms) pour traiter UNE image, du prétraitement au résultat : c'est la situation de la ligne,
+    où les images arrivent une par une. Les images sont chargées en mémoire avant la mesure, pour que le disque
+    ne compte pas (sinon la première méthode mesurée serait pénalisée). Même mesure pour toutes les méthodes."""
+    import numpy as np
+    import torch
+    from PIL import Image
+
+    images = [Image.open(c).copy() for c in chemins[:n_images]]   # .copy() force la lecture complète du fichier
+    with torch.no_grad():
+        for im in images[:n_echauffement]:        # échauffement : premiers appels plus lents (allocations, caches)
+            predire_une_image(im)
+        durees = []
+        for im in images:
+            debut = time.perf_counter()
+            predire_une_image(im)
+            durees.append((time.perf_counter() - debut) * 1000)
+    return float(np.median(durees))
+
+
+def afficher_tableau(lignes):
+    """Affiche une liste de dictionnaires sous forme de tableau texte."""
+    colonnes = list(lignes[0])
+    largeurs = [max(len(str(c)), *(len(str(l[c])) for l in lignes)) for c in colonnes]
+    print(" | ".join(str(c).ljust(w) for c, w in zip(colonnes, largeurs)))
+    print("-+-".join("-" * w for w in largeurs))
+    for l in lignes:
+        print(" | ".join(str(l[c]).ljust(w) for c, w in zip(colonnes, largeurs)))
 
 
 @contextmanager

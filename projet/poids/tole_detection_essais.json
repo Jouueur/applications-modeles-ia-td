@@ -1,0 +1,58 @@
+[
+  {
+    "date": "2026-12-07",
+    "époques": 3,
+    "taille (px)": 320,
+    "appareil": "CPU",
+    "entraînement (s)": 139.4,
+    "mAP@0.5": 0.518,
+    "seuil de confiance": 0.25,
+    "précision": 0.582,
+    "rappel": 0.624,
+    "F1": 0.602,
+    "défauts manqués": 103,
+    "fausses alertes": 123
+  },
+  {
+    "date": "2026-12-10",
+    "époques": 3,
+    "taille (px)": 320,
+    "appareil": "NVIDIA RTX PRO 2000 Blackwell Generation Laptop GPU",
+    "entraînement (s)": 37.9,
+    "mAP@0.5": 0.548,
+    "seuil de confiance": 0.45,
+    "précision": 0.739,
+    "rappel": 0.496,
+    "F1": 0.594,
+    "défauts manqués": 138,
+    "fausses alertes": 48
+  },
+  {
+    "date": "2026-12-10",
+    "époques": 50,
+    "taille (px)": 320,
+    "appareil": "NVIDIA RTX PRO 2000 Blackwell Generation Laptop GPU",
+    "entraînement (s)": 379.2,
+    "mAP@0.5": 0.758,
+    "seuil de confiance": 0.25,
+    "précision": 0.746,
+    "rappel": 0.781,
+    "F1": 0.763,
+    "défauts manqués": 60,
+    "fausses alertes": 73
+  },
+  {
+    "date": "2026-12-10 16:12",
+    "époques": 100,
+    "taille (px)": 320,
+    "appareil": "NVIDIA RTX PRO 2000 Blackwell Generation Laptop GPU",
+    "entraînement (s)": 750.9,
+    "mAP@0.5": 0.748,
+    "seuil de confiance": 0.4,
+    "précision": 0.849,
+    "rappel": 0.741,
+    "F1": 0.791,
+    "défauts manqués": 71,
+    "fausses alertes": 36
+  }
+]

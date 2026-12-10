@@ -1,14 +1,266 @@
 """Partie 1b : localisation des défauts sur les tôles (NEU-DET).
 
-Référence sans deep learning : à définir (seuillage, morphologie, fenêtres glissantes + classifieur, ...).
-Deep learning : détecteur YOLO, jeu construit avec tp.voc_vers_yolo(..., parties=commun.parties_neu()).
-Le seuil de confiance du détecteur découle de commun.COUTS_TOLE.
+Repris du TD 2, étape 11 (« Brique 2 du projet : localiser les défauts d'acier ») :
+  - référence sans deep learning : écart au fond local de la tôle (image très floutée), seuil, fermeture
+    morphologique, une boîte par composante connexe ;
+  - deep learning : YOLOv8n pré-entraîné (COCO), fine-tuné sur NEU ;
+  - évaluation commune aux deux méthodes : précision et rappel, une boîte étant juste si son IoU avec un défaut
+    annoté atteint commun.HP_DETECTION["seuil_iou"], sans tenir compte du type (la baseline ne sait pas le nommer) ;
+  - réglages choisis sur la validation (seuil de confiance de YOLO ; flou, seuil et aire de la baseline).
+Fonctions iou, boites_depuis_masque et evaluer_detections : TODO 1, 3 et 4 du TD 2.
+
+Différences avec le TD : le jeu YOLO suit le découpage commun (commun.parties_neu()), comme la classification ;
+le test n'est pas utilisé ici ; les poids retenus sont copiés dans projet/poids/.
 """
+import itertools
+import json
+import shutil
+import time
+
+import cv2
+import numpy as np
+
 import commun
 
+tp = commun.tp
 NOM = "tole_detection"
+FICHIER_YOLO = commun.POIDS / "tole_detection_yolo.pt"
+# Jeu YOLO construit avec le découpage commun : le nom du dossier dépend du découpage, pour qu'un changement de
+# découpage ne réutilise jamais un ancien jeu (le TD 2 en créait un autre, au hasard, dans donnees/neu-yolo).
+DOSSIER_YOLO = (commun.RACINE / "cache" /
+                f"neu_yolo_val{commun.NEU_N_VAL}_test{commun.NEU_N_TEST}_graine{commun.GRAINE}")
 
 
+# --------------------------------------------------------------------------
+# Outils d'évaluation (TD 2, TODO 1, 3 et 4)
+# --------------------------------------------------------------------------
+def iou(boite_a, boite_b):
+    """IoU entre deux boîtes [x1, y1, x2, y2]. Renvoie un float dans [0, 1]."""
+    # Coins de l'intersection
+    x1 = max(boite_a[0], boite_b[0])  # le moins à gauche
+    y1 = max(boite_a[1], boite_b[1])  # le moins haut
+    x2 = min(boite_a[2], boite_b[2])  # le moins à droite
+    y2 = min(boite_a[3], boite_b[3])  # le moins bas
+    # Aire de l'intersection (max pour éviter les valeurs négatives quand les boîtes ne se touchent pas)
+    intersection = max(0, x2 - x1) * max(0, y2 - y1)
+    # Aires des deux boîtes : largeur x hauteur
+    aire_a = (boite_a[2] - boite_a[0]) * (boite_a[3] - boite_a[1])
+    aire_b = (boite_b[2] - boite_b[0]) * (boite_b[3] - boite_b[1])
+    # Union : on ne compte pas deux fois la partie commune
+    union = aire_a + aire_b - intersection
+    return float(intersection / union) if union > 0 else 0.0
+
+
+def boites_depuis_masque(masque, aire_min):
+    """Une boîte [x1, y1, x2, y2] par composante connexe d'au moins aire_min pixels."""
+    n, _etiquettes, stats, _centres = cv2.connectedComponentsWithStats(masque.astype(np.uint8))
+    boites = []
+    for i in range(1, n):                         # la composante 0 est le fond
+        x, y, largeur, hauteur, aire = stats[i]
+        if aire >= aire_min:                      # on ignore les zones trop petites (bruit)
+            boites.append([x, y, x + largeur, y + hauteur])
+    return boites
+
+
+def evaluer_detections(predictions, verites, seuil_iou=0.5):
+    """predictions : liste de (boite, score) ; verites : liste de boîtes. Renvoie tp, fp, fn, precision, rappel."""
+    preds = sorted(predictions, key=lambda ps: -ps[1])   # par score décroissant
+    libres = list(verites)
+    tp_, fp = 0, 0                                # vrais positifs, fausses alertes
+    for boite, _ in preds:
+        meilleur_j, meilleur_iou = -1, -1         # la vérité encore libre la plus proche
+        for j in range(len(libres) - 1, -1, -1):
+            i = iou(boite, libres[j])
+            if i > meilleur_iou:
+                meilleur_iou, meilleur_j = i, j
+        if meilleur_iou >= seuil_iou:
+            tp_ += 1
+            del libres[meilleur_j]                # une vérité ne peut être trouvée qu'une fois
+        else:
+            fp += 1
+    fn = len(libres)                              # les vérités restantes ont été oubliées
+    precision = tp_ / (tp_ + fp) if (tp_ + fp) else 0
+    rappel = tp_ / (tp_ + fn) if (tp_ + fn) else 0
+    return {"tp": tp_, "fp": fp, "fn": fn, "precision": precision, "rappel": rappel}
+
+
+def compter(images, predictions, seuil_iou):
+    """Additionne vrais positifs, fausses alertes et oublis sur une liste d'images (TD 2, étape 11)."""
+    total = [0, 0, 0]
+    for chemin, boites_scores in zip(images, predictions):
+        res = evaluer_detections(boites_scores, list(tp.lire_annotations(chemin)[0]), seuil_iou=seuil_iou)
+        for k, cle in enumerate(("tp", "fp", "fn")):
+            total[k] += res[cle]
+    return total
+
+
+def f1(c):
+    return 2 * c[0] / max(1, 2 * c[0] + c[1] + c[2])
+
+
+def precision_rappel(c):
+    return c[0] / max(1, c[0] + c[1]), c[0] / max(1, c[0] + c[2])
+
+
+# --------------------------------------------------------------------------
+# Référence sans deep learning (TD 2, étape 11)
+# --------------------------------------------------------------------------
+def localiser_baseline(gris, sigma, k, aire):
+    """Écart au fond local (flou gaussien d'écart-type sigma, en pixels), seuil à moyenne + k écarts-types,
+    fermeture (dilatation puis érosion : bouche les petits trous, relie les morceaux proches), composantes.
+    gris : image en niveaux de gris (numpy). Renvoie une liste de (boîte, score = 1)."""
+    gris = gris.astype(np.float32)
+    ecart = np.abs(gris - cv2.GaussianBlur(gris, (0, 0), sigma))
+    masque = (ecart > ecart.mean() + k * ecart.std()).astype(np.uint8)
+    masque = cv2.morphologyEx(masque, cv2.MORPH_CLOSE, np.ones((9, 9), np.uint8))
+    return [(b, 1.0) for b in boites_depuis_masque(masque, aire)]
+
+
+def baseline_sur_images(images, sigma, k, aire):
+    sorties = []
+    for chemin in images:
+        gris = cv2.cvtColor(tp.lire_image_rgb(chemin), cv2.COLOR_RGB2GRAY)
+        sorties.append(localiser_baseline(gris, sigma, k, aire))
+    return sorties
+
+
+def regler_baseline(images_val, hp):
+    """Réglage (sigma, k, aire) qui maximise le F1 sur la validation, parmi la grille de hp."""
+    g = hp["grille_baseline"]
+    reglages = list(itertools.product(g["sigma"], g["k"], g["aire"]))
+    return max(reglages, key=lambda r: f1(compter(images_val, baseline_sur_images(images_val, *r), hp["seuil_iou"])))
+
+
+# --------------------------------------------------------------------------
+# Deep learning : YOLOv8n (TD 2, étape 11)
+# --------------------------------------------------------------------------
+def preparer_jeu_yolo():
+    """Convertit les annotations NEU (Pascal VOC) au format YOLO, avec le découpage commun du projet."""
+    config = DOSSIER_YOLO / "config.yaml"
+    if config.exists():
+        return config
+    return tp.voc_vers_yolo(tp.DONNEES / "NEU", DOSSIER_YOLO, tp.NEU_CLASSES, parties=commun.parties_neu())
+
+
+def entrainer_yolo(config, hp):
+    """Fine-tuning de YOLOv8n (pré-entraîné sur COCO). Renvoie le chemin des meilleurs poids (best.pt).
+    Chaque configuration a son propre dossier dans cache/yolo_runs/ (poids, courbe par époque results.csv) :
+    un nouvel essai n'écrase pas les précédents."""
+    modele = tp.charger_yolo("yolov8n.pt")
+    modele.train(data=str(config), epochs=hp["epoques"], imgsz=hp["taille"], batch=hp["batch"], workers=0,
+                 plots=False, amp=False, seed=commun.GRAINE, project=str(commun.RACINE / "cache" / "yolo_runs"),
+                 name=f"neu_e{hp['epoques']}_{hp['taille']}px", exist_ok=True, verbose=False)
+    return modele.trainer.best
+
+
+# Journal des essais d'entraînement (un par --reentrainer), versionné avec les poids : il permet de comparer les
+# configurations essayées sans garder tous leurs poids. Toutes les mesures sont faites sur la validation.
+FICHIER_ESSAIS = commun.POIDS / "tole_detection_essais.json"
+
+
+def lire_essais():
+    return json.loads(FICHIER_ESSAIS.read_text(encoding="utf-8")) if FICHIER_ESSAIS.exists() else []
+
+
+def ajouter_essai(essai):
+    essais = lire_essais() + [essai]
+    FICHIER_ESSAIS.write_text(json.dumps(essais, indent=2, ensure_ascii=False), encoding="utf-8")
+    return essais
+
+
+def nom_appareil():
+    import torch
+    return torch.cuda.get_device_name(0) if torch.cuda.is_available() else "CPU"
+
+
+def garder(brutes, seuil):
+    """Ne garde que les boîtes de YOLO dont le score atteint le seuil de confiance."""
+    return [[(b, s) for b, s in zip(bx, sc) if s >= seuil] for bx, sc, _ in brutes]
+
+
+def regler_seuil_yolo(images_val, brutes_val, hp):
+    """Seuil de confiance qui maximise le F1 sur la validation.
+    TODO : le remplacer par le seuil qui minimise le coût (commun.COUTS_TOLE), une fois les coûts fixés."""
+    seuils = [round(0.05 * k, 2) for k in range(1, 20)]
+    return max(seuils, key=lambda s: f1(compter(images_val, garder(brutes_val, s), hp["seuil_iou"])))
+
+
+# --------------------------------------------------------------------------
+# Étape du pipeline
+# --------------------------------------------------------------------------
 def lancer(reentrainer: bool = False):
-    # TODO
-    print(f"{NOM} : à faire")
+    hp = commun.HP_DETECTION
+    temps = commun.lire_temps_entrainement(NOM)
+    config = preparer_jeu_yolo()
+    images_val = tp.lister_images(DOSSIER_YOLO, "val")
+
+    # YOLO : chargé si sauvegardé, sinon entraîné puis copié dans projet/poids/.
+    vient_d_etre_entraine = not FICHIER_YOLO.exists() or reentrainer
+    if vient_d_etre_entraine:
+        print(f"Entraînement de YOLOv8n : {hp['epoques']} époques, {hp['taille']} px")
+        debut = time.perf_counter()
+        best = entrainer_yolo(config, hp)
+        temps["yolo"] = round(time.perf_counter() - debut, 1)
+        shutil.copy(best, FICHIER_YOLO)
+    modele = tp.charger_yolo(str(FICHIER_YOLO))
+
+    # mAP@0.5 sur la validation (tient compte du type de défaut et du classement par confiance), par classe aussi.
+    r = modele.val(data=str(config), split="val", imgsz=hp["taille"], workers=0, plots=False, verbose=False)
+    map_par_classe = {tp.NEU_CLASSES[i]: round(float(ap), 3) for i, ap in zip(r.box.ap_class_index, r.box.ap50)}
+
+    # Réglages sur la validation. La NMS est agnostique (toutes les boîtes comparées entre elles) : le comptage
+    # ignore le type, deux boîtes de types différents sur le même défaut compteraient sinon comme une fausse alerte.
+    brutes_val = tp.predictions_yolo(modele, images_val, conf=0.01, taille=hp["taille"], agnostique=True)
+    seuil = regler_seuil_yolo(images_val, brutes_val, hp)
+    debut = time.perf_counter()
+    reglage = regler_baseline(images_val, hp)
+    temps["baseline"] = round(time.perf_counter() - debut, 1)   # la baseline ne s'entraîne pas : on la règle
+    commun.sauver_temps_entrainement(NOM, temps)
+
+    c_yolo = compter(images_val, garder(brutes_val, seuil), hp["seuil_iou"])
+    c_base = compter(images_val, baseline_sur_images(images_val, *reglage), hp["seuil_iou"])
+
+    # Tableau comparatif : même validation, même métrique, temps mesurés de la même façon.
+    predicteurs = {
+        "baseline": lambda im: localiser_baseline(np.asarray(im.convert("L")), *reglage),
+        "yolo": lambda im: modele.predict(im.convert("RGB"), conf=seuil, imgsz=hp["taille"], verbose=False),
+    }
+    infos = {
+        "baseline": (f"Écart au fond local (flou {reglage[0]}, seuil {reglage[1]} σ, aire {reglage[2]} px)", c_base),
+        "yolo": (f"YOLOv8n ({hp['epoques']} époques, {hp['taille']} px, confiance ≥ {seuil:.2f})", c_yolo),
+    }
+    lignes = []
+    for cle, (nom, c) in infos.items():
+        p, rap = precision_rappel(c)
+        lignes.append({
+            "méthode": nom,
+            "précision": f"{p:.1%}",
+            "rappel": f"{rap:.1%}",
+            "F1": f"{f1(c):.1%}",
+            "défauts manqués": f"{c[2]} / {c[0] + c[2]}",
+            "fausses alertes": c[1],
+            # La baseline ne s'entraîne pas : son coût de mise au point est le temps de sa grille de réglage.
+            "entraînement / réglage (s)": temps.get(cle, "?"),
+            "inférence (ms/image)": round(commun.mesurer_inference(predicteurs[cle], images_val), 1),
+        })
+    print(f"Validation : {len(images_val)} images, une boîte est juste si IoU ≥ {hp['seuil_iou']} (type ignoré)")
+    commun.afficher_tableau(lignes)
+    print(f"YOLO, mAP@0.5 de validation : {r.box.map50:.3f} ; par classe : {map_par_classe}")
+
+    # Journal des essais : une ligne de plus à chaque entraînement, puis le tableau de tous les essais.
+    if vient_d_etre_entraine:
+        p, rap = precision_rappel(c_yolo)
+        ajouter_essai({"date": time.strftime("%Y-%m-%d %H:%M"), "époques": hp["epoques"], "taille (px)": hp["taille"],
+                       "appareil": nom_appareil(), "entraînement (s)": temps["yolo"],
+                       "mAP@0.5": round(float(r.box.map50), 3), "seuil de confiance": seuil,
+                       "précision": round(p, 3), "rappel": round(rap, 3), "F1": round(f1(c_yolo), 3),
+                       "défauts manqués": c_yolo[2], "fausses alertes": c_yolo[1]})
+    essais = lire_essais()
+    if essais:
+        print("\nEssais d'entraînement de YOLO (validation) :")
+        commun.afficher_tableau(essais)
+
+    # TODO : seuil issu des coûts, YOLO plus longtemps, exactitude du type prédit par YOLO, évaluation unique sur le test.
+    commun.sauver_resultats(NOM, {"comparaison_validation": lignes, "map50_val": float(r.box.map50),
+                                  "map50_val_par_classe": map_par_classe, "seuil_confiance_yolo": seuil,
+                                  "reglage_baseline": dict(zip(("sigma", "k", "aire"), reglage))})
