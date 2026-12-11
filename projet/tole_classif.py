@@ -179,6 +179,21 @@ def entrainer_finetune(images_train, y_train, images_val, y_val, n_classes, hp):
 
 
 # --------------------------------------------------------------------------
+# Résultats par classe (TD 1, étape 7)
+# --------------------------------------------------------------------------
+def paires_les_plus_confondues(matrice, noms, k=5):
+    """matrice[i, j] = nombre d'images de classe i prédites j. Renvoie [(nom_i, nom_j, nombre), ...].
+    TD1 TODO 6"""
+    paires = []
+    for i in range(len(noms)):
+        for j in range(len(noms)):
+            if i != j and matrice[i, j] > 0:
+                paires.append((noms[i], noms[j], int(matrice[i, j])))
+    paires.sort(key=lambda paire: paire[2], reverse=True)
+    return paires[:k]
+
+
+# --------------------------------------------------------------------------
 # Comparaison des temps
 # --------------------------------------------------------------------------
 # Mesure des temps d'inférence et affichage du tableau : fonctions partagées, dans commun.py.
@@ -260,6 +275,27 @@ def lancer(reentrainer: bool = False):
         })
     commun.afficher_tableau(lignes)
 
-    # TODO : résultats par classe (matrice de confusion), puis évaluation unique sur le test.
-    commun.sauver_resultats(NOM, {"comparaison_validation": lignes, "historique_finetune": historique,
+    # Résultats par classe sur la validation (TD 1, étape 7) : matrice de confusion et paires les plus confondues.
+    import matplotlib.pyplot as plt
+    predictions_val = {"baseline": svm_baseline.predict(f_va), "feature_extraction": clf_fe.predict(e_va),
+                       "finetune": pred_ft}
+    confusions = {}
+    for cle, pred in predictions_val.items():
+        matrice, fig = tp.matrice_confusion(y_val, pred, noms, taille=5)
+        # ajout du nombre d'images dans chaque case de la matrice de confusion 
+        ax = fig.axes[0]
+        for i in range(len(noms)):               
+            for j in range(len(noms)):
+                ax.text(j, i, int(matrice[i, j]), ha="center", va="center", fontsize=9,
+                        color="white" if matrice[i, j] > matrice.max() / 2 else "black")
+        ax.set_title(f"{infos[cle][0]} (validation)", fontsize=8)
+        fig.tight_layout()
+        fig.savefig(commun.SORTIES / f"tole_classif_confusion_{cle}.png", dpi=120)
+        plt.close(fig)
+        confusions[cle] = paires_les_plus_confondues(matrice, noms)
+        print(f"{infos[cle][0]} : confusions (réel -> prédit, nombre) : {confusions[cle] or 'aucune'}")
+
+    # TODO : évaluation unique sur le test.
+    commun.sauver_resultats(NOM, {"comparaison_validation": lignes, "confusions_validation": confusions,
+                                  "historique_finetune": historique,
                                   "machine": f"{tp.appareil()}, {torch.get_num_threads()} threads"})
