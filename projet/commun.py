@@ -51,18 +51,17 @@ def parties_neu() -> dict:
 
 
 # --------------------------------------------------------------------------
-# Hypothèses de coût (à écrire et justifier dans le rapport ; les seuils en découlent)
-# TODO : fixer les valeurs. Unité commune à choisir (euros, minutes d'opérateur, ...).
+# Hypothèses de coût (écrites et justifiées dans le rapport, section 1.3 ; les seuils en découlent).
+# Unité commune : 1 point ≈ 5 minutes de production perdue. Ratio de 20 dans chaque besoin, repris du TD 3
+# (fausse alerte 5, panne 100). Seul le ratio à l'intérieur d'un besoin fixe le seuil.
 # --------------------------------------------------------------------------
 COUTS_TOLE = {
-    "defaut_manque": None,      # un défaut réel non signalé
-    "fausse_alerte": None,      # une alerte sans défaut réel
-    "mauvais_type": None,       # défaut signalé mais avec le mauvais type
+    "fausse_alerte": 1,         # ≈ 5 min : l'opérateur de contrôle vérifie la tôle pour rien
+    "defaut_manque": 20,        # ≈ 1 h 40 : tôle défectueuse livrée (reprise, remplacement, client)
 }
 COUTS_POMPE = {
-    "panne_manquee": None,      # anomalie non détectée
-    "fausse_alerte": None,      # intervention inutile
-    "cout_par_seconde_de_retard": None,  # pénalité de détection tardive
+    "fausse_alerte": 5,         # ≈ 25 min : un technicien de maintenance de l'usine contrôle la pompe pour rien
+    "panne_manquee": 100,       # ≈ 8 h 20 : arrêt de la ligne, réparation en urgence, redémarrage
 }
 
 # --------------------------------------------------------------------------
@@ -86,6 +85,10 @@ HP_DETECTION = {
     # Une boîte est juste si son IoU avec un défaut annoté atteint ce seuil (fixé à l'avance, comme au TD :
     # les défauts ont des contours flous, deux annotateurs ne les placeraient pas au pixel près).
     "seuil_iou": 0.3,
+    # NMS de YOLO : une boîte est supprimée si elle recouvre une boîte plus confiante au-delà de ce seuil d'IoU.
+    # La valeur par défaut (0,7), pensée pour des objets bien séparés, laissait plusieurs boîtes sur un même
+    # défaut. Valeur choisie sur la validation (coût minimal parmi 0,1 ; 0,15 ; 0,2 ; 0,25 ; 0,3 ; 0,4 ; 0,5 ; 0,7).
+    "nms": 0.3,
     # Baseline classique : grille de réglages (flou, seuil en écarts-types, aire minimale), choisis sur la validation.
     "grille_baseline": {"sigma": (5, 10, 25), "k": (1.5, 2.0, 2.5, 3.0), "aire": (50, 150, 400)},
 }

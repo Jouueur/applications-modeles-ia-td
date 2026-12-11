@@ -85,12 +85,15 @@ def evaluer_detections(predictions, verites, seuil_iou=0.5):
 
 
 def compter(images, predictions, seuil_iou):
-    """Additionne vrais positifs, fausses alertes et oublis sur une liste d'images (TD 2, étape 11)."""
-    total = [0, 0, 0]
+    """Additionne, sur une liste d'images, [vrais positifs, boîtes fausses, défauts manqués] comme au TD 2
+    (étape 11), plus c[3] = tôles ratées : tôles sur lesquelles aucun défaut n'est trouvé."""
+    total = [0, 0, 0, 0]
     for chemin, boites_scores in zip(images, predictions):
-        res = evaluer_detections(boites_scores, list(tp.lire_annotations(chemin)[0]), seuil_iou=seuil_iou)
+        verites = list(tp.lire_annotations(chemin)[0])
+        res = evaluer_detections(boites_scores, verites, seuil_iou=seuil_iou)
         for k, cle in enumerate(("tp", "fp", "fn")):
             total[k] += res[cle]
+        total[3] += int(res["tp"] == 0 and len(verites) > 0)
     return total
 
 
@@ -124,11 +127,18 @@ def baseline_sur_images(images, sigma, k, aire):
     return sorties
 
 
-def regler_baseline(images_val, hp):
-    """Réglage (sigma, k, aire) qui maximise le F1 sur la validation, parmi la grille de hp."""
+def compter_grille_baseline(images_val, hp):
+    """Comptage {réglage (sigma, k, aire) : [tp, fp, fn]} sur la validation, pour toute la grille de hp.
+    Calculé une fois, il sert à choisir le réglage pour plusieurs hypothèses de coût."""
     g = hp["grille_baseline"]
-    reglages = list(itertools.product(g["sigma"], g["k"], g["aire"]))
-    return max(reglages, key=lambda r: f1(compter(images_val, baseline_sur_images(images_val, *r), hp["seuil_iou"])))
+    return {r: compter(images_val, baseline_sur_images(images_val, *r), hp["seuil_iou"])
+            for r in itertools.product(g["sigma"], g["k"], g["aire"])}
+
+
+def regler_baseline(comptages, couts):
+    """Réglage qui minimise le coût total sur la validation. Même critère que pour le seuil de YOLO : les deux
+    méthodes sont réglées de la même façon (le TD 2 prenait le meilleur F1)."""
+    return min(comptages, key=lambda r: cout_total(comptages[r], couts))
 
 
 # --------------------------------------------------------------------------
@@ -178,11 +188,22 @@ def garder(brutes, seuil):
     return [[(b, s) for b, s in zip(bx, sc) if s >= seuil] for bx, sc, _ in brutes]
 
 
-def regler_seuil_yolo(images_val, brutes_val, hp):
-    """Seuil de confiance qui maximise le F1 sur la validation.
-    TODO : le remplacer par le seuil qui minimise le coût (commun.COUTS_TOLE), une fois les coûts fixés."""
-    seuils = [round(0.05 * k, 2) for k in range(1, 20)]
-    return max(seuils, key=lambda s: f1(compter(images_val, garder(brutes_val, s), hp["seuil_iou"])))
+def cout_total(c, couts):
+    """Coût des erreurs pour un comptage c de compter() (méthode du TD 3, étape 6) : défauts manqués et boîtes
+    fausses. Choix prudent : TOUTE boîte fausse compte comme une fausse alerte, doublons compris. Ne compter que
+    les boîtes sur une zone sans défaut poussait le seuil au minimum (environ 7 boîtes par tôle, inutilisable),
+    car NEU ne contient aucune tôle saine pour pénaliser les alertes en trop. Le coût réel est donc plutôt
+    surestimé. Le TD 2 le rappelait : le seuil qui maximise le F1 n'est pas forcément le bon."""
+    return couts["fausse_alerte"] * c[1] + couts["defaut_manque"] * c[2]
+
+
+SEUILS_CONFIANCE = [0.01, 0.02, 0.03] + [round(0.05 * k, 2) for k in range(1, 20)]
+
+
+def regler_seuil_yolo(images_val, brutes_val, hp, couts):
+    """Seuil de confiance qui minimise le coût total sur la validation."""
+    return min(SEUILS_CONFIANCE,
+               key=lambda s: cout_total(compter(images_val, garder(brutes_val, s), hp["seuil_iou"]), couts))
 
 
 # --------------------------------------------------------------------------
@@ -210,40 +231,47 @@ def lancer(reentrainer: bool = False):
 
     # Réglages sur la validation. La NMS est agnostique (toutes les boîtes comparées entre elles) : le comptage
     # ignore le type, deux boîtes de types différents sur le même défaut compteraient sinon comme une fausse alerte.
-    brutes_val = tp.predictions_yolo(modele, images_val, conf=0.01, taille=hp["taille"], agnostique=True)
-    seuil = regler_seuil_yolo(images_val, brutes_val, hp)
+    # Les deux méthodes sont réglées au coût minimal, avec les coûts de commun.COUTS_TOLE.
+    couts = commun.COUTS_TOLE
+    nms = hp["nms"]
+    brutes_val = tp.predictions_yolo(modele, images_val, conf=0.01, iou=nms, taille=hp["taille"], agnostique=True)
+    seuil = regler_seuil_yolo(images_val, brutes_val, hp, couts)
     debut = time.perf_counter()
-    reglage = regler_baseline(images_val, hp)
+    comptages_baseline = compter_grille_baseline(images_val, hp)
+    reglage = regler_baseline(comptages_baseline, couts)
     temps["baseline"] = round(time.perf_counter() - debut, 1)   # la baseline ne s'entraîne pas : on la règle
     commun.sauver_temps_entrainement(NOM, temps)
 
     c_yolo = compter(images_val, garder(brutes_val, seuil), hp["seuil_iou"])
-    c_base = compter(images_val, baseline_sur_images(images_val, *reglage), hp["seuil_iou"])
+    c_base = comptages_baseline[reglage]
 
     # Tableau comparatif : même validation, même métrique, temps mesurés de la même façon.
     predicteurs = {
         "baseline": lambda im: localiser_baseline(np.asarray(im.convert("L")), *reglage),
-        "yolo": lambda im: modele.predict(im.convert("RGB"), conf=seuil, imgsz=hp["taille"], verbose=False),
+        "yolo": lambda im: modele.predict(im.convert("RGB"), conf=seuil, iou=nms, imgsz=hp["taille"],
+                                          agnostic_nms=True, verbose=False),
     }
     infos = {
         "baseline": (f"Écart au fond local (flou {reglage[0]}, seuil {reglage[1]} σ, aire {reglage[2]} px)", c_base),
-        "yolo": (f"YOLOv8n ({hp['epoques']} époques, {hp['taille']} px, confiance ≥ {seuil:.2f})", c_yolo),
+        "yolo": (f"YOLOv8n ({hp['epoques']} époques, {hp['taille']} px, NMS {nms}, confiance ≥ {seuil:.2f})", c_yolo),
     }
     lignes = []
     for cle, (nom, c) in infos.items():
         p, rap = precision_rappel(c)
         lignes.append({
             "méthode": nom,
-            "précision": f"{p:.1%}",
             "rappel": f"{rap:.1%}",
-            "F1": f"{f1(c):.1%}",
             "défauts manqués": f"{c[2]} / {c[0] + c[2]}",
+            "tôles ratées": f"{c[3]} / {len(images_val)}",
             "fausses alertes": c[1],
+            "coût total": cout_total(c, couts),
             # La baseline ne s'entraîne pas : son coût de mise au point est le temps de sa grille de réglage.
             "entraînement / réglage (s)": temps.get(cle, "?"),
             "inférence (ms/image)": round(commun.mesurer_inference(predicteurs[cle], images_val), 1),
         })
-    print(f"Validation : {len(images_val)} images, une boîte est juste si IoU ≥ {hp['seuil_iou']} (type ignoré)")
+    print(f"Validation : {len(images_val)} images, une boîte est juste si IoU ≥ {hp['seuil_iou']} (type ignoré) ; "
+          f"réglages au coût minimal (fausse alerte = {couts['fausse_alerte']}, "
+          f"défaut manqué = {couts['defaut_manque']})")
     commun.afficher_tableau(lignes)
     print(f"YOLO, mAP@0.5 de validation : {r.box.map50:.3f} ; par classe : {map_par_classe}")
 
@@ -260,7 +288,9 @@ def lancer(reentrainer: bool = False):
         print("\nEssais d'entraînement de YOLO (validation) :")
         commun.afficher_tableau(essais)
 
-    # TODO : seuil issu des coûts, YOLO plus longtemps, exactitude du type prédit par YOLO, évaluation unique sur le test.
-    commun.sauver_resultats(NOM, {"comparaison_validation": lignes, "map50_val": float(r.box.map50),
+    # TODO : exactitude du type prédit par YOLO, évaluation unique sur le test.
+    commun.sauver_resultats(NOM, {"comparaison_validation": lignes,
+                                  "couts": couts, "map50_val": float(r.box.map50),
                                   "map50_val_par_classe": map_par_classe, "seuil_confiance_yolo": seuil,
+                                  "nms_yolo": nms,
                                   "reglage_baseline": dict(zip(("sigma", "k", "aire"), reglage))})
