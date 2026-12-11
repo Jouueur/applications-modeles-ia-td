@@ -238,7 +238,7 @@ def lancer(reentrainer: bool = False):
     # Tableau comparatif : même validation, même métrique, temps mesurés de la même façon.
     modele_fe = retirer_tete(tp.charger_modele("efficientnet_b0")).eval()
     t_fe, t_ft = tp.transformation(224), tp.transformation(hp["taille"])
-    modele_ft.eval()
+    modele_ft.cpu().eval()      # tp.predire l'a mis sur le GPU : les deux CNN sont mesurés sur CPU, comme modele_fe
     predicteurs = {
         "baseline": lambda im: svm_baseline.predict(descripteurs(im)[None])[0],
         "feature_extraction": lambda im: clf_fe.predict(modele_fe(t_fe(im.convert("RGB"))[None]).numpy())[0],
