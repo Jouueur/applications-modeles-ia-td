@@ -1,5 +1,5 @@
 {
-  "baseline": 5.7,
-  "feature_extraction": 14.6,
-  "finetune": 46
+  "baseline": 4.0,
+  "feature_extraction": 2.2,
+  "finetune": 4
 }
