@@ -62,13 +62,13 @@ def calculer_descripteurs(chemins):
 
 
 def entrainer_baseline(f_tr, y_train, f_va, y_val):
-    """SVM RBF ; C choisi sur la validation parmi 1, 10 et 100. Renvoie (svm, C retenu, accuracy de validation)."""
+    """SVM RBF ; C et gamma choisis sur la validation. Renvoie (svm, (C, gamma) retenus, accuracy de validation)."""
     meilleur = None
-    for C in (1, 10, 100):
-        svm = make_pipeline(StandardScaler(), SVC(C=C, kernel="rbf")).fit(f_tr, y_train)
+    for C, gamma in [(C, g) for C in (1, 10, 100) for g in ("scale", 1e-4, 1e-3, 1e-2)]:
+        svm = make_pipeline(StandardScaler(), SVC(C=C, gamma=gamma, kernel="rbf")).fit(f_tr, y_train)
         acc = float(np.mean(svm.predict(f_va) == np.asarray(y_val)))
         if meilleur is None or acc > meilleur[0]:
-            meilleur = (acc, C, svm)
+            meilleur = (acc, (C, gamma), svm)
     acc_va, C, svm = meilleur
     return svm, C, acc_va
 
