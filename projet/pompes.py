@@ -9,6 +9,6 @@ import commun
 NOM = "pompes"
 
 
-def lancer(reentrainer: bool = False):
+def lancer(reentrainer: bool = False, test: bool = False):
     # TODO
     print(f"{NOM} : à faire")

@@ -193,6 +193,42 @@ def paires_les_plus_confondues(matrice, noms, k=5):
     return paires[:k]
 
 
+def resultats_par_classe(y_vrai, predictions, noms, titres, partie):
+    """Pour chaque méthode : matrice de confusion (tp.matrice_confusion, TD 1 étape 7) enregistrée dans sorties/,
+    avec le nombre d'images dans chaque case, et les paires les plus confondues. partie : "validation" ou "test"."""
+    import matplotlib.pyplot as plt
+    confusions = {}
+    for cle, pred in predictions.items():
+        matrice, fig = tp.matrice_confusion(y_vrai, pred, noms, taille=5)
+        ax = fig.axes[0]
+        for i in range(len(noms)):
+            for j in range(len(noms)):
+                ax.text(j, i, int(matrice[i, j]), ha="center", va="center", fontsize=9,
+                        color="white" if matrice[i, j] > matrice.max() / 2 else "black")
+        ax.set_title(f"{titres[cle]} ({partie})", fontsize=8)
+        fig.tight_layout()
+        suffixe = "" if partie == "validation" else f"_{partie}"
+        fig.savefig(commun.SORTIES / f"tole_classif_confusion_{cle}{suffixe}.png", dpi=120)
+        plt.close(fig)
+        confusions[cle] = paires_les_plus_confondues(matrice, noms)
+        print(f"{titres[cle]} : confusions (réel -> prédit, nombre) : {confusions[cle] or 'aucune'}")
+    return confusions
+
+
+def figure_erreurs(images, y_vrai, predictions, noms):
+    """Images de test mal classées par le modèle retenu (EfficientNet-B0 fine-tuné), affichées avec tp.grille (TD 1)."""
+    import matplotlib.pyplot as plt
+    y_vrai, pred = np.asarray(y_vrai), np.asarray(predictions["finetune"])
+    erreurs = np.flatnonzero(pred != y_vrai)
+    fig = tp.grille([tp.lire_image_rgb(images[i]) for i in erreurs],
+                    [f"réel : {noms[y_vrai[i]]}\nprédit : {noms[pred[i]]}" for i in erreurs],
+                    n_col=max(1, len(erreurs)), taille=3)
+    chemin = commun.SORTIES / "tole_classif_erreurs_test.png"
+    fig.savefig(chemin, dpi=120)
+    plt.close(fig)
+    return chemin
+
+
 # --------------------------------------------------------------------------
 # Comparaison des temps
 # --------------------------------------------------------------------------
@@ -202,7 +238,7 @@ def paires_les_plus_confondues(matrice, noms, k=5):
 # --------------------------------------------------------------------------
 # Étape du pipeline
 # --------------------------------------------------------------------------
-def lancer(reentrainer: bool = False):
+def lancer(reentrainer: bool = False, test: bool = False):
     images_train, y_train, images_val, y_val, images_test, y_test, noms = commun.charger_neu()
     temps = commun.lire_temps_entrainement(NOM)
     hp = commun.HP_CLASSIF
@@ -276,26 +312,29 @@ def lancer(reentrainer: bool = False):
     commun.afficher_tableau(lignes)
 
     # Résultats par classe sur la validation (TD 1, étape 7) : matrice de confusion et paires les plus confondues.
-    import matplotlib.pyplot as plt
+    titres = {cle: nom for cle, (nom, _) in infos.items()}
     predictions_val = {"baseline": svm_baseline.predict(f_va), "feature_extraction": clf_fe.predict(e_va),
                        "finetune": pred_ft}
-    confusions = {}
-    for cle, pred in predictions_val.items():
-        matrice, fig = tp.matrice_confusion(y_val, pred, noms, taille=5)
-        # ajout du nombre d'images dans chaque case de la matrice de confusion 
-        ax = fig.axes[0]
-        for i in range(len(noms)):               
-            for j in range(len(noms)):
-                ax.text(j, i, int(matrice[i, j]), ha="center", va="center", fontsize=9,
-                        color="white" if matrice[i, j] > matrice.max() / 2 else "black")
-        ax.set_title(f"{infos[cle][0]} (validation)", fontsize=8)
-        fig.tight_layout()
-        fig.savefig(commun.SORTIES / f"tole_classif_confusion_{cle}.png", dpi=120)
-        plt.close(fig)
-        confusions[cle] = paires_les_plus_confondues(matrice, noms)
-        print(f"{infos[cle][0]} : confusions (réel -> prédit, nombre) : {confusions[cle] or 'aucune'}")
+    confusions = resultats_par_classe(y_val, predictions_val, noms, titres, "validation")
 
-    # TODO : évaluation unique sur le test.
+    # Évaluation sur le test (option --test) : une seule fois, avec les modèles et réglages figés ci-dessus.
+    if test:
+        f_te, _ = calculer_descripteurs(images_test)
+        e_te, _ = calculer_embeddings(images_test, y_test)
+        ds_te = tp.DatasetImages(images_test, y_test, tp.transformation(hp["taille"]), pre_redim=hp["pre_redim"])
+        predictions_test = {"baseline": svm_baseline.predict(f_te), "feature_extraction": clf_fe.predict(e_te),
+                            "finetune": tp.predire(modele_ft, ds_te)[0]}
+        lignes_test = []
+        for cle, pred in predictions_test.items():
+            n_err = int(np.sum(np.asarray(pred) != np.asarray(y_test)))
+            lignes_test.append({"méthode": titres[cle], "accuracy test": f"{1 - n_err / len(y_test):.1%}",
+                                "erreurs": f"{n_err} / {len(y_test)}"})
+        print(f"\nTEST ({len(y_test)} images, mesuré une seule fois) :")
+        commun.afficher_tableau(lignes_test)
+        confusions_test = resultats_par_classe(y_test, predictions_test, noms, titres, "test")
+        print(f"Exemples d'erreurs : {figure_erreurs(images_test, y_test, predictions_test, noms)}")
+        commun.sauver_resultats(f"{NOM}_test", {"comparaison_test": lignes_test, "confusions_test": confusions_test})
+
     commun.sauver_resultats(NOM, {"comparaison_validation": lignes, "confusions_validation": confusions,
                                   "historique_finetune": historique,
                                   "machine": f"{tp.appareil()}, {torch.get_num_threads()} threads"})

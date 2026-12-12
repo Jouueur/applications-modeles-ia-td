@@ -206,10 +206,30 @@ def regler_seuil_yolo(images_val, brutes_val, hp, couts):
                key=lambda s: cout_total(compter(images_val, garder(brutes_val, s), hp["seuil_iou"]), couts))
 
 
+def figure_erreurs(images, predictions, seuil_iou, n=8):
+    """Les n images où YOLO manque le plus de défauts. Vert : défauts annotés ; rouge : boîtes de YOLO.
+    Dessin avec tp.dessiner_boites (TD 2) et tp.grille (TD 1)."""
+    import matplotlib.pyplot as plt
+    verites = [list(tp.lire_annotations(c)[0]) for c in images]
+    manques = [evaluer_detections(p, v, seuil_iou=seuil_iou)["fn"] for p, v in zip(predictions, verites)]
+    pires = np.argsort(manques, kind="stable")[::-1][:n]
+    vignettes, titres = [], []
+    for i in pires:
+        img = tp.dessiner_boites(tp.lire_image_rgb(images[i]), verites[i], classes=[1] * len(verites[i]), epaisseur=2)
+        boites = [b for b, _ in predictions[i]]
+        vignettes.append(tp.dessiner_boites(img, boites, classes=[0] * len(boites), epaisseur=1))
+        titres.append(f"{images[i].stem}\n{manques[i]} manqué(s) sur {len(verites[i])}, {len(boites)} boîte(s)")
+    fig = tp.grille(vignettes, titres, n_col=4)
+    chemin = commun.SORTIES / "tole_detection_erreurs_test.png"
+    fig.savefig(chemin, dpi=120)
+    plt.close(fig)
+    return chemin
+
+
 # --------------------------------------------------------------------------
 # Étape du pipeline
 # --------------------------------------------------------------------------
-def lancer(reentrainer: bool = False):
+def lancer(reentrainer: bool = False, test: bool = False):
     hp = commun.HP_DETECTION
     temps = commun.lire_temps_entrainement(NOM)
     config = preparer_jeu_yolo()
@@ -288,7 +308,29 @@ def lancer(reentrainer: bool = False):
         print("\nEssais d'entraînement de YOLO (validation) :")
         commun.afficher_tableau(essais)
 
-    # TODO : exactitude du type prédit par YOLO, évaluation unique sur le test.
+    # Évaluation sur le test (option --test) : une seule fois, avec les réglages choisis sur la validation.
+    if test:
+        images_test = tp.lister_images(DOSSIER_YOLO, "test")
+        r_test = modele.val(data=str(config), split="test", imgsz=hp["taille"], workers=0, plots=False, verbose=False)
+        brutes_test = tp.predictions_yolo(modele, images_test, conf=0.01, iou=nms, taille=hp["taille"],
+                                          agnostique=True)
+        comptages_test = {"baseline": compter(images_test, baseline_sur_images(images_test, *reglage), hp["seuil_iou"]),
+                          "yolo": compter(images_test, garder(brutes_test, seuil), hp["seuil_iou"])}
+        lignes_test = []
+        for cle, c in comptages_test.items():
+            p, rap = precision_rappel(c)
+            lignes_test.append({"méthode": infos[cle][0], "rappel": f"{rap:.1%}",
+                                "défauts manqués": f"{c[2]} / {c[0] + c[2]}",
+                                "tôles ratées": f"{c[3]} / {len(images_test)}",
+                                "fausses alertes": c[1], "coût total": cout_total(c, couts)})
+        print(f"\nTEST ({len(images_test)} images, mesuré une seule fois) :")
+        commun.afficher_tableau(lignes_test)
+        print(f"YOLO, mAP@0.5 de test : {r_test.box.map50:.3f}")
+        print(f"Exemples d'erreurs : {figure_erreurs(images_test, garder(brutes_test, seuil), hp['seuil_iou'])}")
+        commun.sauver_resultats(f"{NOM}_test", {"comparaison_test": lignes_test, "map50_test": float(r_test.box.map50),
+                                                "seuil_confiance_yolo": seuil, "nms_yolo": nms,
+                                                "reglage_baseline": dict(zip(("sigma", "k", "aire"), reglage))})
+
     commun.sauver_resultats(NOM, {"comparaison_validation": lignes,
                                   "couts": couts, "map50_val": float(r.box.map50),
                                   "map50_val_par_classe": map_par_classe, "seuil_confiance_yolo": seuil,
