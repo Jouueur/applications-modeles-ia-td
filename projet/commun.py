@@ -92,7 +92,11 @@ HP_DETECTION = {
     # Baseline classique : grille de réglages (flou, seuil en écarts-types, aire minimale), choisis sur la validation.
     "grille_baseline": {"sigma": (5, 10, 25), "k": (1.5, 2.0, 2.5, 3.0), "aire": (50, 150, 400)},
 }
-HP_RARES = {"classe_reduite": None, "n_images": 15}
+HP_RARES = {
+    # inclusion : seul type sur lequel les CNN de la partie 1 se trompent déjà, la perte doit donc se voir.
+    "classe_reduite": "inclusion",
+    "n_images": 15,         # images de ce type gardées dans l'ENTRAÎNEMENT (validation et test intacts)
+}
 HP_POMPES = {}
 
 

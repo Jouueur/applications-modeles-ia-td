@@ -61,11 +61,13 @@ def calculer_descripteurs(chemins):
     return X, ms_par_image
 
 
-def entrainer_baseline(f_tr, y_train, f_va, y_val):
-    """SVM RBF ; C et gamma choisis sur la validation. Renvoie (svm, (C, gamma) retenus, accuracy de validation)."""
+def entrainer_baseline(f_tr, y_train, f_va, y_val, poids_classes=None):
+    """SVM RBF ; C et gamma choisis sur la validation. Renvoie (svm, (C, gamma) retenus, accuracy de validation).
+    poids_classes ({classe: poids}, partie 2) : une erreur sur une classe pondérée coûte plus cher à l'entraînement."""
     meilleur = None
     for C, gamma in [(C, g) for C in (1, 10, 100) for g in ("scale", 1e-4, 1e-3, 1e-2)]:
-        svm = make_pipeline(StandardScaler(), SVC(C=C, gamma=gamma, kernel="rbf")).fit(f_tr, y_train)
+        svm = make_pipeline(StandardScaler(), SVC(C=C, gamma=gamma, kernel="rbf", class_weight=poids_classes))
+        svm.fit(f_tr, y_train)
         acc = float(np.mean(svm.predict(f_va) == np.asarray(y_val)))
         if meilleur is None or acc > meilleur[0]:
             meilleur = (acc, (C, gamma), svm)
@@ -154,9 +156,9 @@ def entrainer_une_epoque(modele, chargeur, optimiseur, critere, appareil):
     return pertes / len(chargeur.dataset)
 
 
-def entrainer_finetune(images_train, y_train, images_val, y_val, n_classes, hp):
+def entrainer_finetune(images_train, y_train, images_val, y_val, n_classes, hp, poids_classes=None):
     """Fine-tuning avec les réglages hp (commun.HP_CLASSIF). Suit l'accuracy de validation à chaque époque.
-    Renvoie (modèle, historique)."""
+    poids_classes ({classe: poids}, partie 2) : pondération de la perte. Renvoie (modèle, historique)."""
     tp.fixer_graine(commun.GRAINE)
     dev = tp.appareil()
     ds_tr = tp.DatasetImages(images_train, y_train, tp.transformation(hp["taille"], augmentation=True),
@@ -165,7 +167,10 @@ def entrainer_finetune(images_train, y_train, images_val, y_val, n_classes, hp):
     chargeur = torch.utils.data.DataLoader(ds_tr, batch_size=32, shuffle=True, num_workers=0)
     modele = geler_backbone(construire_modele(n_classes), hp["n_etages_degeles"]).to(dev)
     optimiseur = creer_optimiseur(modele, hp["lr_tete"], hp["lr_backbone"])
-    critere = nn.CrossEntropyLoss(label_smoothing=0.1)   # limite l'excès de confiance (comme au TD)
+    poids = None
+    if poids_classes:
+        poids = torch.tensor([poids_classes[c] for c in range(n_classes)], dtype=torch.float32).to(dev)
+    critere = nn.CrossEntropyLoss(weight=poids, label_smoothing=0.1)   # limite l'excès de confiance (comme au TD)
     historique = {"perte": [], "accuracy_val": [], "config": dict(hp)}
     debut = time.perf_counter()
     for epoque in range(hp["epoques"]):
