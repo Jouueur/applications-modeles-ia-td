@@ -1,0 +1,8 @@
+{
+  "reduit_baseline": 32.8,
+  "reduit_finetune": 12,
+  "ponderation_baseline": 21.1,
+  "ponderation_finetune": 11,
+  "augmentation_baseline": 24.7,
+  "augmentation_finetune": 12
+}
