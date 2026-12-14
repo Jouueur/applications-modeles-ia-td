@@ -4,5 +4,7 @@
   "ponderation_baseline": 21.1,
   "ponderation_finetune": 11,
   "augmentation_baseline": 24.7,
-  "augmentation_finetune": 12
+  "augmentation_finetune": 12,
+  "reduit_yolo": 320.9,
+  "surechantillonnage_yolo": 370.7
 }

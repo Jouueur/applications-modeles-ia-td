@@ -152,14 +152,14 @@ def preparer_jeu_yolo():
     return tp.voc_vers_yolo(tp.DONNEES / "NEU", DOSSIER_YOLO, tp.NEU_CLASSES, parties=commun.parties_neu())
 
 
-def entrainer_yolo(config, hp):
+def entrainer_yolo(config, hp, nom="neu"):
     """Fine-tuning de YOLOv8n (pré-entraîné sur COCO). Renvoie le chemin des meilleurs poids (best.pt).
     Chaque configuration a son propre dossier dans cache/yolo_runs/ (poids, courbe par époque results.csv) :
-    un nouvel essai n'écrase pas les précédents."""
+    un nouvel essai n'écrase pas les précédents. nom : début du nom de ce dossier (autre valeur en partie 2)."""
     modele = tp.charger_yolo("yolov8n.pt")
     modele.train(data=str(config), epochs=hp["epoques"], imgsz=hp["taille"], batch=hp["batch"], workers=0,
                  plots=False, amp=False, seed=commun.GRAINE, project=str(commun.RACINE / "cache" / "yolo_runs"),
-                 name=f"neu_e{hp['epoques']}_{hp['taille']}px", exist_ok=True, verbose=False)
+                 name=f"{nom}_e{hp['epoques']}_{hp['taille']}px", exist_ok=True, verbose=False)
     return modele.trainer.best
 
 

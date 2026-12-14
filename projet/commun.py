@@ -96,6 +96,9 @@ HP_RARES = {
     # inclusion : seul type sur lequel les CNN de la partie 1 se trompent déjà, la perte doit donc se voir.
     "classe_reduite": "inclusion",
     "n_images": 15,         # images de ce type gardées dans l'ENTRAÎNEMENT (validation et test intacts)
+    # Localisation : chaque image rare est présente 12 fois dans l'entraînement de YOLO (15 x 12 = 180, autant
+    # que les autres types). YOLO transforme chaque image à chaque époque : les copies ne sont pas vues identiques.
+    "copies_yolo": 12,
 }
 HP_POMPES = {}
 

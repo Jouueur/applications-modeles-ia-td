@@ -13,7 +13,9 @@ Configurations comparées (pour la référence HOG + LBP + SVM et pour Efficient
 Métrique principale : rappel de la classe rare (part de ses images reconnues). Aussi : F1 macro, accuracy
 (TD 1, étape 7 : l'accuracy globale cache un type mal reconnu).
 """
+import shutil
 import time
+from pathlib import Path
 
 import joblib
 import numpy as np
@@ -23,6 +25,7 @@ from sklearn.metrics import f1_score
 
 import commun
 import tole_classif as tc
+import tole_detection as td
 
 tp = commun.tp
 NOM = "defauts_rares"
@@ -172,6 +175,138 @@ def predire_tout(modeles, images, y, hp):
 
 
 # --------------------------------------------------------------------------
+# Localisation : YOLO réentraîné avec les mêmes 15 images de la classe rare
+# --------------------------------------------------------------------------
+CONFIGS_YOLO = {
+    "reference": "référence sans DL (sans entraînement)",
+    "complet": "toutes les images",
+    "reduit": "15 images",
+    "surechantillonnage": "15 images x 12 (suréchantillonnage)",
+}
+
+
+def preparer_jeu_yolo_reduit(images_train, images_red, dossier):
+    """Comme td.preparer_jeu_yolo (partie 1), sans les images d'entraînement retirées par reduire.
+    tp.voc_vers_yolo ignore les images absentes du dictionnaire parties."""
+    config = dossier / "config.yaml"
+    if config.exists():
+        return config
+    gardees = [Path(chemin).stem for chemin in images_red]
+    parties = commun.parties_neu()                # {nom d'image : "train" | "val" | "test"}
+    for chemin in images_train:
+        nom = Path(chemin).stem
+        if nom not in gardees:                    # une des 165 images retirées
+            del parties[nom]
+    return tp.voc_vers_yolo(tp.DONNEES / "NEU", dossier, tp.NEU_CLASSES, parties=parties)
+
+
+def preparer_jeu_yolo_surechantillonne(images_train, images_red, dossier, nom_classe, n_copies):
+    """Jeu réduit, puis chaque image de la classe rare (et son fichier de boîtes) copiée pour être présente
+    n_copies fois dans l'entraînement."""
+    config = dossier / "config.yaml"
+    if config.exists():
+        return config
+    config = preparer_jeu_yolo_reduit(images_train, images_red, dossier)
+    for image in tp.lister_images(dossier, "train"):
+        if image.stem.startswith(nom_classe):
+            boites = dossier / "labels" / "train" / f"{image.stem}.txt"
+            for k in range(1, n_copies):          # l'original + n_copies - 1 copies
+                shutil.copy(image, image.with_name(f"{image.stem}_copie{k}{image.suffix}"))
+                shutil.copy(boites, boites.with_name(f"{image.stem}_copie{k}.txt"))
+    return config
+
+
+def obtenir_yolo(config, cle, hp, reentrainer, temps):
+    """YOLO d'une configuration : rechargé si déjà sauvegardé, sinon entraîné (td.entrainer_yolo, mêmes réglages
+    qu'en partie 1) et copié dans poids/. Même logique que le lancer de la partie 1."""
+    fichier = commun.POIDS / f"{NOM}_{cle}_yolo.pt"
+    if reentrainer or not fichier.exists():
+        print(f"YOLO, {CONFIGS_YOLO[cle]} : entraînement ({hp['epoques']} époques, {hp['taille']} px)")
+        debut = time.perf_counter()
+        best = td.entrainer_yolo(config, hp, nom=f"{NOM}_{cle}")
+        temps[f"{cle}_yolo"] = round(time.perf_counter() - debut, 1)
+        shutil.copy(best, fichier)
+    return tp.charger_yolo(str(fichier))
+
+
+def evaluer_yolo(images, gardees, seuil, hp, nom_classe):
+    """gardees : boîtes retenues pour chaque image (liste de (boîte, score)). Comptage de la partie 1
+    (td.compter), sur toutes les images et sur celles de la classe rare seulement (dans NEU, une image ne
+    contient qu'un type de défaut)."""
+    c_tout = td.compter(images, gardees, hp["seuil_iou"])
+    rares = [i for i, chemin in enumerate(images) if chemin.stem.startswith(nom_classe)]
+    c_rare = td.compter([images[i] for i in rares], [gardees[i] for i in rares], hp["seuil_iou"])
+    return {"seuil": seuil,
+            "rappel": c_rare[0] / (c_rare[0] + c_rare[2]),
+            "manques": f"{c_rare[2]} / {c_rare[0] + c_rare[2]}",
+            "toles_ratees": f"{c_rare[3]} / {len(rares)}",
+            "fausses_alertes": c_tout[1],
+            "cout": td.cout_total(c_tout, commun.COUTS_TOLE)}
+
+
+def tableau_yolo(resultats, nom_classe):
+    lignes = [{"configuration": CONFIGS_YOLO[cle], "seuil de confiance": r["seuil"],
+               f"rappel {nom_classe}": f"{r['rappel']:.1%}", "défauts manqués": r["manques"],
+               "tôles ratées": r["toles_ratees"], "fausses alertes (toutes)": r["fausses_alertes"],
+               "coût total": r["cout"]} for cle, r in resultats.items()]
+    commun.afficher_tableau(lignes)
+    return lignes
+
+
+def lancer_localisation(images_train, images_red, nom_classe, reentrainer, test):
+    hp, hp_r = commun.HP_DETECTION, commun.HP_RARES
+    td.preparer_jeu_yolo()                        # jeu de la partie 1 : mêmes images de validation et de test
+    images_val = tp.lister_images(td.DOSSIER_YOLO, "val")
+    images_test = tp.lister_images(td.DOSSIER_YOLO, "test")
+    if not td.FICHIER_YOLO.exists():
+        raise SystemExit("Lancer d'abord l'étape detection (YOLO de la partie 1).")
+
+    base = commun.RACINE / "cache" / f"neu_yolo_rares_{nom_classe}{hp_r['n_images']}_graine{commun.GRAINE}"
+    configs = {
+        "reduit": preparer_jeu_yolo_reduit(images_train, images_red, base),
+        "surechantillonnage": preparer_jeu_yolo_surechantillonne(
+            images_train, images_red, base.with_name(f"{base.name}_x{hp_r['copies_yolo']}"), nom_classe,
+            hp_r["copies_yolo"]),
+    }
+    temps = commun.lire_temps_entrainement(NOM)
+    modeles = {"complet": tp.charger_yolo(str(td.FICHIER_YOLO))}
+    for cle, config in configs.items():
+        modeles[cle] = obtenir_yolo(config, cle, hp, reentrainer, temps)
+    commun.sauver_temps_entrainement(NOM, temps)
+
+    # Validation : seuil de confiance au coût minimal pour chaque modèle (comme en partie 1), puis comptage.
+    # Référence sans DL (écart au fond local) : elle ne s'entraîne pas, donc ne dépend pas du nombre d'images ;
+    # même réglage qu'en partie 1 (coût minimal sur la validation).
+    reglage = td.regler_baseline(td.compter_grille_baseline(images_val, hp), commun.COUTS_TOLE)
+    res_val = {"reference": evaluer_yolo(images_val, td.baseline_sur_images(images_val, *reglage), "-", hp,
+                                         nom_classe)}
+    seuils = {}
+    for cle, modele in modeles.items():
+        brutes = tp.predictions_yolo(modele, images_val, conf=0.01, iou=hp["nms"], taille=hp["taille"],
+                                     agnostique=True)
+        seuils[cle] = td.regler_seuil_yolo(images_val, brutes, hp, commun.COUTS_TOLE)
+        res_val[cle] = evaluer_yolo(images_val, td.garder(brutes, seuils[cle]), seuils[cle], hp, nom_classe)
+    print(f"\nLOCALISATION, VALIDATION ({len(images_val)} images ; IoU ≥ {hp['seuil_iou']}, NMS {hp['nms']}) :")
+    sortie = {"validation": tableau_yolo(res_val, nom_classe)}
+    # Garder la solution seulement si elle fait mieux que les 15 images seules : rappel de la classe rare, puis coût.
+    meilleure = max(("reduit", "surechantillonnage"), key=lambda c: (res_val[c]["rappel"], -res_val[c]["cout"]))
+    sortie["retenue"] = meilleure
+    print(f"YOLO : configuration retenue sur la validation : {CONFIGS_YOLO[meilleure]}")
+
+    # Test (option --test) : une seule fois, avec les seuils choisis sur la validation.
+    if test:
+        res_test = {"reference": evaluer_yolo(images_test, td.baseline_sur_images(images_test, *reglage), "-", hp,
+                                              nom_classe)}
+        for cle, modele in modeles.items():
+            brutes = tp.predictions_yolo(modele, images_test, conf=0.01, iou=hp["nms"], taille=hp["taille"],
+                                         agnostique=True)
+            res_test[cle] = evaluer_yolo(images_test, td.garder(brutes, seuils[cle]), seuils[cle], hp, nom_classe)
+        print(f"\nLOCALISATION, TEST ({len(images_test)} images, mesuré une seule fois) :")
+        sortie["test"] = tableau_yolo(res_test, nom_classe)
+    return sortie
+
+
+# --------------------------------------------------------------------------
 # Étape du pipeline
 # --------------------------------------------------------------------------
 def lancer(reentrainer: bool = False, test: bool = False):
@@ -212,6 +347,11 @@ def lancer(reentrainer: bool = False, test: bool = False):
     if test:
         print(f"\nTEST ({len(y_test)} images, dont {y_test.count(classe)} {noms[classe]}, mesuré une seule fois) :")
         resultats["test"] = tableau(predire_tout(modeles, images_test, y_test, hp), y_test, classe, noms)
-        commun.sauver_resultats(f"{NOM}_test", {"test": resultats["test"], "solutions_retenues": retenues})
 
+    # Localisation : YOLO avec les mêmes 15 images.
+    resultats["localisation"] = lancer_localisation(images_train, images_red, noms[classe], reentrainer, test)
+
+    if test:
+        commun.sauver_resultats(f"{NOM}_test", {"classification": resultats["test"], "solutions_retenues": retenues,
+                                                "localisation": resultats["localisation"].get("test")})
     commun.sauver_resultats(NOM, resultats)
