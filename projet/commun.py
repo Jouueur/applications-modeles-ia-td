@@ -100,7 +100,15 @@ HP_RARES = {
     # que les autres types). YOLO transforme chaque image à chaque époque : les copies ne sont pas vues identiques.
     "copies_yolo": 12,
 }
-HP_POMPES = {}
+HP_POMPES = {
+    # Protocole B du TD 3 (étape 9) : les 400 premières secondes de chaque expérience sont le « normal » de la pompe
+    # (aucune anomalie ne commence avant, sauf other/1, écartée). Elles servent à normaliser l'expérience.
+    "n_normal": 400,
+    # Fenêtres du TD 3 : 32 s, une toutes les 4 s. Taille multiple de 4 (l'autoencodeur divise deux fois par 2).
+    "taille_fenetre": 32,
+    "pas": 4,
+    "epoques_ae": 30,       # comme au TD 3
+}
 
 
 # --------------------------------------------------------------------------
