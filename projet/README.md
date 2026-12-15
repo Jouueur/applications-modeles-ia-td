@@ -1,5 +1,14 @@
-# Projet Usine 4.0
+## Données
+Télécharger NEU-DET sur Kaggle (une version avec les images **et** les annotations `.xml`) et le décompresser dans `donnees/NEU/`. SKAB se télécharge automatiquement.
 
-Le sujet, l'architecture du dépôt du groupe et la notation sont dans [`SUJET.md`](SUJET.md).
+https://www.kaggle.com/datasets/kaustubhdikshit/neu-surface-defect-database
 
-Ce dossier reçoit le projet du groupe : le code du pipeline et le rapport (`rapport.pdf`).
+
+## Lancer
+
+```bash
+uv sync
+uv run python projet/main.py --test
+```
+
+Options : `--etape classif|detection|rares|pompes` pour une seule partie, `--reentrainer` pour refaire les entraînements.
