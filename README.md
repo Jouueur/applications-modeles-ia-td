@@ -11,6 +11,7 @@ https://www.kaggle.com/datasets/kaustubhdikshit/neu-surface-defect-database
 ## Lancer
 
 ```bash
+uv sync
 uv run python projet/main.py --test
 ```
 
