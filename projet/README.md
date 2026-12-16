@@ -14,3 +14,5 @@ uv run python projet/main.py --test
 Temps de run: environ 2mn
 
 Options : `--etape classif|detection|rares|pompes` pour une seule partie, `--reentrainer` pour refaire les entraînements.
+
+Résultats : projet/sorties/
